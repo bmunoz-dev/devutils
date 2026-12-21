@@ -101,11 +101,17 @@ func (f *Fake) ListContainers(ctx context.Context, all bool) ([]docker.Container
 	defer f.mu.Unlock()
 	var out []docker.Container
 	for _, c := range f.Containers {
-		if all || c.State == docker.StateRunning {
+		if all || isUp(c.State) {
 			out = append(out, c)
 		}
 	}
 	return out, nil
+}
+
+// isUp reports whether the engine lists a container without all=true: like
+// `docker ps`, that includes restarting and paused containers.
+func isUp(s docker.ContainerState) bool {
+	return s == docker.StateRunning || s == docker.StateRestarting || s == docker.StatePaused
 }
 
 // InspectContainer returns Details for the container (by ID or name), or a
@@ -184,6 +190,12 @@ func (f *Fake) StatsOnce(ctx context.Context, id string) (docker.StatsSample, er
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Like the Engine, a container that exists but is not running has no stats.
+	for _, c := range f.Containers {
+		if (c.ID == id || c.Name == id) && c.State != docker.StateRunning {
+			return docker.StatsSample{}, fmt.Errorf("dockertest: %q: %w", id, docker.ErrNotRunning)
+		}
+	}
 	samples := f.Stats[f.resolveID(id)]
 	if len(samples) == 0 {
 		return docker.StatsSample{}, fmt.Errorf("dockertest: no stats for %q", id)

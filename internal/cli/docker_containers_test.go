@@ -218,6 +218,51 @@ func TestStats_JSON(t *testing.T) {
 	}
 }
 
+// A restarting container is listed by the engine as "up" but has no stats:
+// it is left out instead of failing the whole command.
+func TestStats_SkipsNotRunning(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Containers = append(h.svc.Containers, docker.Container{ID: "ddd444", Name: "flaky", Image: "x", State: docker.StateRestarting})
+	h.svc.Stats = map[string][]docker.StatsSample{"aaa111": {{}}, "bbb222": {{}}}
+	if err := h.run("docker", "stats"); err != nil {
+		t.Fatalf("err = %v, stderr = %q", err, h.errBuf)
+	}
+	out := h.out.String()
+	if !strings.Contains(out, "api") || !strings.Contains(out, "db") || strings.Contains(out, "flaky") {
+		t.Errorf("stdout = %q", out)
+	}
+}
+
+// Naming a stopped container is not an error: it is skipped with a note.
+func TestStats_NamedNotRunning(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Stats = map[string][]docker.StatsSample{"aaa111": {{}}}
+	if err := h.run("docker", "stats", "api", "old"); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(h.out.String(), "api") || !strings.Contains(h.errBuf.String(), "«old» no está en ejecución") {
+		t.Errorf("stdout = %q, stderr = %q", h.out, h.errBuf)
+	}
+}
+
+// When some readings fail the others are still printed (valid JSON too),
+// and the command exits 1 naming the failed container.
+func TestStats_PartialFailure(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Stats = map[string][]docker.StatsSample{"aaa111": {{CPUPercent: 5, CPUAvailable: true}}} // none for db
+	err := h.run("docker", "stats", "--json")
+	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "db") {
+		t.Fatalf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+	var got []map[string]any
+	if jerr := json.Unmarshal(h.out.Bytes(), &got); jerr != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", jerr, h.out)
+	}
+	if len(got) != 1 || got[0]["name"] != "api" {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestShell_RequiresTTY(t *testing.T) {
 	h := newHarness(t)
 	err := h.run("docker", "shell", "api")

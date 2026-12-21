@@ -262,7 +262,10 @@ func newStatsCmd(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "stats [contenedor]...",
 		Short: "Muestra el uso de recursos de contenedores en ejecución",
-		Args:  needArgs(0, -1),
+		Long: "Muestra el uso de recursos de contenedores en ejecución.\n\n" +
+			"Los contenedores que no están en ejecución se omiten. Si alguna lectura falla, " +
+			"se muestran las demás y el comando termina con código 1.",
+		Args: needArgs(0, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
@@ -279,32 +282,54 @@ func newStatsCmd(deps Deps) *cobra.Command {
 			} else if cs, err = e.resolveAll(ctx, svc, args); err != nil {
 				return err
 			}
-			rows, err := sampleAll(ctx, svc, cs)
-			if err != nil {
+			// Only running containers have stats. The engine also lists
+			// restarting and paused ones as "up"; a container the user named
+			// gets a note so it does not vanish silently.
+			var running []docker.Container
+			for _, c := range cs {
+				switch {
+				case c.State == docker.StateRunning:
+					running = append(running, c)
+				case len(args) > 0:
+					e.info("«%s» no está en ejecución; se omite.", containerName(c))
+				}
+			}
+			// A failed reading does not hide the others: the rows that
+			// worked are printed and the error (exit code 1) comes after.
+			rows, sampleErr := sampleAll(ctx, svc, running)
+			if err := printStats(e, rows); err != nil {
 				return err
 			}
-			if e.json {
-				return e.printer.JSON(rows)
-			}
-			if len(rows) == 0 {
-				e.info("No hay contenedores en ejecución.")
-				return nil
-			}
-			table := make([][]string, len(rows))
-			for i, r := range rows {
-				table[i] = []string{r.Name, cpuText(r.StatsSample), memText(r.StatsSample),
-					output.Bytes(r.NetRxBytes), output.Bytes(r.NetTxBytes)}
-			}
-			e.printer.Table([]string{"NOMBRE", "CPU", "MEM", "NET↓", "NET↑"}, table)
-			return nil
+			return sampleErr
 		},
 	}
 }
 
+// printStats prints the readings as JSON or as a table.
+func printStats(e *dockerEnv, rows []statsRow) error {
+	if e.json {
+		return e.printer.JSON(rows)
+	}
+	if len(rows) == 0 {
+		e.info("No hay contenedores en ejecución.")
+		return nil
+	}
+	table := make([][]string, len(rows))
+	for i, r := range rows {
+		table[i] = []string{r.Name, cpuText(r.StatsSample), memText(r.StatsSample),
+			output.Bytes(r.NetRxBytes), output.Bytes(r.NetTxBytes)}
+	}
+	e.printer.Table([]string{"NOMBRE", "CPU", "MEM", "NET↓", "NET↑"}, table)
+	return nil
+}
+
 // sampleAll takes one reading per container, in parallel because each
-// StatsOnce can take about a second on a real engine. Order is preserved.
+// StatsOnce can take about a second on a real engine. The rows keep the
+// order of cs and leave out the containers whose reading failed. A
+// container that stopped meanwhile (ErrNotRunning) is just left out; any
+// other failure is returned, joined, next to the rows that worked.
 func sampleAll(ctx context.Context, svc docker.Service, cs []docker.Container) ([]statsRow, error) {
-	rows := make([]statsRow, len(cs))
+	samples := make([]*statsRow, len(cs))
 	errs := make([]error, len(cs))
 	var wg sync.WaitGroup
 	for i, c := range cs {
@@ -312,14 +337,22 @@ func sampleAll(ctx context.Context, svc docker.Service, cs []docker.Container) (
 		go func() {
 			defer wg.Done()
 			s, err := svc.StatsOnce(ctx, c.ID)
-			if err != nil {
+			switch {
+			case errors.Is(err, docker.ErrNotRunning):
+			case err != nil:
 				errs[i] = fmt.Errorf("%s: %w", containerName(c), err)
-				return
+			default:
+				samples[i] = &statsRow{Name: containerName(c), ID: c.ID, StatsSample: s}
 			}
-			rows[i] = statsRow{Name: containerName(c), ID: c.ID, StatsSample: s}
 		}()
 	}
 	wg.Wait()
+	rows := make([]statsRow, 0, len(cs)) // non-nil: --json prints []
+	for _, r := range samples {
+		if r != nil {
+			rows = append(rows, *r)
+		}
+	}
 	return rows, errors.Join(errs...)
 }
 
