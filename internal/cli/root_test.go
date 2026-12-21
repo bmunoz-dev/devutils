@@ -113,3 +113,15 @@ func TestRoot_HelpCommandHelpIsSpanish(t *testing.T) {
 		}
 	}
 }
+
+// --verbose is kept for the future (ruling R17); its help must not promise
+// output it does not give yet.
+func TestRoot_VerboseSaysReserved(t *testing.T) {
+	deps, out, _ := testDeps()
+	if err := execute(context.Background(), deps, []string{"--help"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "reservado; aún no cambia la salida") {
+		t.Errorf("help:\n%s", out)
+	}
+}

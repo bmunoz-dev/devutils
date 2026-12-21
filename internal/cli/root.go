@@ -89,7 +89,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	pf.Bool("json", false, "salida en JSON")
 	pf.Bool("no-color", false, "desactiva los colores")
 	pf.BoolP("quiet", "q", false, "solo muestra errores")
-	pf.BoolP("verbose", "v", false, "salida detallada")
+	pf.BoolP("verbose", "v", false, "salida detallada (reservado; aún no cambia la salida)")
 	pf.BoolP("yes", "y", false, "responde sí a las confirmaciones")
 	pf.Bool("no-start", false, "no arranca el motor de Docker si está apagado")
 

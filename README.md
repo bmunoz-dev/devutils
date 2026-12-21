@@ -78,7 +78,7 @@ Opciones globales, válidas en todos los comandos:
 | `--json` | Salida en JSON (claves en `snake_case`, contrato estable) |
 | `--no-color` | Desactiva los colores |
 | `-q`, `--quiet` | Solo muestra errores |
-| `-v`, `--verbose` | Salida detallada |
+| `-v`, `--verbose` | Reservada para el futuro: aún no cambia la salida |
 | `-y`, `--yes` | Responde sí a las confirmaciones |
 | `--no-start` | No arranca el motor si está apagado |
 
