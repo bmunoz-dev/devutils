@@ -170,3 +170,14 @@ func TestComposeLogs_NoDoneLine(t *testing.T) {
 		t.Errorf("stderr = %q, want no ✓ line", h.errBuf)
 	}
 }
+
+// An empty (or blank) name would prefix-match every project.
+func TestCompose_EmptyNameIsUsageError(t *testing.T) {
+	for _, name := range []string{"", "  "} {
+		h := composeHarness(t)
+		err := h.run("docker", "compose", "up", name)
+		if exitcode.Code(err) != 2 || len(h.runner.runs) != 0 {
+			t.Errorf("%q: Code = %d, err = %v, runs = %v", name, exitcode.Code(err), err, h.runner.runs)
+		}
+	}
+}

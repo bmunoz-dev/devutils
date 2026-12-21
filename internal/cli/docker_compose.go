@@ -71,9 +71,13 @@ func (e *dockerEnv) remember(comp docker.Compose, ps []docker.Project) {
 	}
 }
 
-// findProject resolves a project by exact name or unique prefix. An
-// ambiguous or unknown name is a usage error.
+// findProject resolves a project by exact name or unique prefix. An empty,
+// ambiguous or unknown name is a usage error (an empty one would be a
+// prefix of every project).
 func findProject(ps []docker.Project, query string) (docker.Project, error) {
+	if strings.TrimSpace(query) == "" {
+		return docker.Project{}, usageErrorf("falta el nombre del proyecto")
+	}
 	var prefixed []docker.Project
 	for _, p := range ps {
 		if p.Name == query {
