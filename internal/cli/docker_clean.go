@@ -10,17 +10,6 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/output"
 )
 
-// categoryLabels are the Spanish titles of the cleanup categories.
-var categoryLabels = map[docker.CleanCategory]string{
-	docker.CleanContainers:       "Contenedores detenidos",
-	docker.CleanDanglingImages:   "Imágenes colgantes",
-	docker.CleanUnusedImages:     "Imágenes sin uso",
-	docker.CleanNetworks:         "Redes sin uso",
-	docker.CleanBuildCache:       "Caché de build",
-	docker.CleanAnonymousVolumes: "Volúmenes anónimos",
-	docker.CleanNamedVolumes:     "Volúmenes con nombre",
-}
-
 func newCleanCmd(deps Deps) *cobra.Command {
 	var opts docker.CleanOptions
 	var dryRun bool
@@ -101,11 +90,11 @@ func printPlan(e *dockerEnv, plan docker.CleanPlan) {
 		switch {
 		case cat == docker.CleanNetworks:
 			// Networks are pruned by the engine and cannot be listed or sized.
-			fmt.Fprintf(out, "%s (sin tamaño)\n", categoryLabels[cat])
+			fmt.Fprintf(out, "%s (sin tamaño)\n", docker.CategoryLabel(cat))
 		case len(items) == 0:
 			continue
 		default:
-			header := fmt.Sprintf("%s (%d", categoryLabels[cat], len(items))
+			header := fmt.Sprintf("%s (%d", docker.CategoryLabel(cat), len(items))
 			if size > 0 { // containers have no known size
 				header += ", " + output.Bytes(uint64(size))
 			}

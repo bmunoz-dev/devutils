@@ -207,3 +207,12 @@ func TestExecuteCleanPlan_SkipsUnselectedAndContinuesOnError(t *testing.T) {
 type context_err string
 
 func (e context_err) Error() string { return string(e) }
+
+func TestCategoryLabel(t *testing.T) {
+	if got := docker.CategoryLabel(docker.CleanNamedVolumes); got != "Volúmenes con nombre" {
+		t.Errorf("label = %q", got)
+	}
+	if got := docker.CategoryLabel("otra"); got != "otra" {
+		t.Errorf("unknown category should pass through, got %q", got)
+	}
+}

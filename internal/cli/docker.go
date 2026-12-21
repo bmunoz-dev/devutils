@@ -146,11 +146,16 @@ func (e *dockerEnv) ready(ctx context.Context) (docker.Service, error) {
 	if err := e.connect(); err != nil {
 		return nil, err
 	}
-	autostart := e.cfg.Engine.Autostart && !e.noStart
-	if err := e.controller().EnsureRunning(ctx, autostart); err != nil {
+	if err := e.controller().EnsureRunning(ctx, e.autostart()); err != nil {
 		return nil, err
 	}
 	return e.svc, nil
+}
+
+// autostart reports whether a stopped engine may be started: the config
+// allows it and --no-start was not given. Call after connect.
+func (e *dockerEnv) autostart() bool {
+	return e.cfg.Engine.Autostart && !e.noStart
 }
 
 // needArgs validates the number of positional arguments (max < 0 = no limit).

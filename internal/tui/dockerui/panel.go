@@ -14,12 +14,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/cursor"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/tui"
+	"github.com/bmunoz-dev/devutils/internal/tui/components"
 )
 
 // defaultRefresh is used when Deps.Refresh is not set.
@@ -28,7 +30,7 @@ const defaultRefresh = time.Second
 // Deps is everything the panel needs from the outside world.
 type Deps struct {
 	Svc     docker.Service
-	Compose docker.Compose // project actions (later tasks)
+	Compose docker.Compose // Compose project actions and the project registry
 	Runner  docker.Runner  // interactive docker CLI commands (the shell action)
 	Shell   string         // shell for the "s" action; "" picks bash, then sh
 
@@ -83,10 +85,17 @@ type Panel struct {
 	status        status
 
 	// At most one of these is open; it takes over the keyboard (see onKey).
-	modal   *modal       // a confirmation over the tree
-	logs    *logsView    // full-screen logs of one container
-	inspect *inspectView // full-screen detail of one container
-	logGen  uint64       // last log stream generation handed out
+	modal   *modal              // a confirmation over the body
+	form    *formView           // a wizard or prompt (huh form)
+	palette *components.Palette // the "/" action palette
+	logs    *logsView           // full-screen logs of one container
+	inspect *inspectView        // full-screen detail of one container
+	logGen  uint64              // last log stream generation handed out
+	wizard  *cleanupWizard      // the cleanup wizard, across its steps
+
+	// followProject, when set, opens the logs of that project's first
+	// running container after the next container reload (up wizard).
+	followProject string
 
 	containers []docker.Container
 	loaded     bool // the first list arrived
@@ -95,6 +104,18 @@ type Panel struct {
 	cursor     int             // index of the selected row
 	offset     int             // first tree row on screen
 	collapsed  map[string]bool // by group name, kept across reloads
+
+	// Images tab.
+	imageRows    []imageRow
+	imagesLoaded bool
+	imagesGen    uint64 // last image list request handed out
+	imgCursor    int
+	imgOffset    int
+	pullGen      uint64 // last pull handed out
+	pulling      bool   // a pull is running (only one at a time)
+
+	// Cleanup tab.
+	clean cleanupState
 }
 
 var _ tea.Model = (*Panel)(nil)
@@ -155,9 +176,14 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		p.scrollToCursor()
+		p.moveImage(0)
 		if p.logs != nil {
 			p.resizeLogs()
 			p.refreshLogs()
+		}
+		if p.form != nil {
+			// The form gets the body area, minus its title lines.
+			return p, p.updateForm(tea.WindowSizeMsg{Width: msg.Width - 4, Height: max(p.bodyHeight()-2, 1)})
 		}
 	case tickMsg:
 		return p, tea.Batch(p.tick(), p.reload())
@@ -181,11 +207,32 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			p.status = status{text: msg.label}
 		}
+		if p.tab == tabImages {
+			return p, tea.Batch(p.reload(), p.loadImages())
+		}
 		return p, p.reload()
+	case imagesLoadedMsg:
+		p.onImagesLoaded(msg)
+	case pullLineMsg:
+		return p, p.onPullLine(msg)
+	case pullDoneMsg:
+		return p, p.onPullDone(msg)
+	case cleanupLoadedMsg:
+		return p, p.onCleanupLoaded(msg)
+	case wizardPlanMsg:
+		p.onWizardPlan(msg)
+	case cleanDoneMsg:
+		return p, p.onCleanDone(msg)
+	case composeDoneMsg:
+		return p, p.onComposeDone(msg)
+	case registryMsg:
+		p.onRegistry(msg)
+	case cursor.BlinkMsg:
+		// Dropped: text cursors in forms stay steady, like in the palette.
 	case tea.KeyPressMsg:
 		return p, p.onKey(msg)
 	case tea.MouseClickMsg:
-		p.onClick(msg)
+		return p, p.onClick(msg)
 	case tea.MouseWheelMsg:
 		if p.logs != nil {
 			switch msg.Button {
@@ -195,16 +242,48 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case tea.MouseWheelDown:
 				p.logs.vp.ScrollDown(3)
 			}
-		} else if p.tab == tabContainers && !p.showHelp && p.modal == nil && p.inspect == nil {
+		} else if !p.overlayOpen() {
+			var delta int
 			switch msg.Button {
 			case tea.MouseWheelUp:
-				p.move(-1)
+				delta = -1
 			case tea.MouseWheelDown:
-				p.move(1)
+				delta = 1
 			}
+			switch p.tab {
+			case tabContainers:
+				p.move(delta)
+			case tabImages:
+				p.moveImage(delta)
+			}
+		}
+	default:
+		// Anything else may be one of huh's internal messages (next field,
+		// next group…): the open form needs it to make progress.
+		if p.form != nil {
+			return p, p.updateForm(msg)
 		}
 	}
 	return p, nil
+}
+
+// overlayOpen reports whether something covers the tabs' own content.
+func (p *Panel) overlayOpen() bool {
+	return p.modal != nil || p.form != nil || p.palette != nil ||
+		p.logs != nil || p.inspect != nil || p.showHelp
+}
+
+// setTab switches tabs and loads the data of the images and cleanup tabs,
+// which (unlike the containers) are not refreshed on every tick.
+func (p *Panel) setTab(t tab) tea.Cmd {
+	p.tab = t
+	switch t {
+	case tabImages:
+		return p.loadImages()
+	case tabCleanup:
+		return p.loadCleanup()
+	}
+	return nil
 }
 
 // onContainers applies a fresh container list and syncs the stats streams.
@@ -226,7 +305,15 @@ func (p *Panel) onContainers(msg containersLoadedMsg) tea.Cmd {
 	}
 	p.containers, p.loaded = msg.list, true
 	p.rebuild()
-	return p.stats.sync(msg.list)
+	cmd := p.stats.sync(msg.list)
+	if name := p.followProject; name != "" {
+		// Only if nothing else was opened meanwhile.
+		p.followProject = ""
+		if !p.overlayOpen() {
+			cmd = tea.Batch(cmd, p.followLogs(name))
+		}
+	}
+	return cmd
 }
 
 // rebuild recomputes the tree and puts the cursor back on the row that was
@@ -286,16 +373,21 @@ func (p *Panel) scrollToCursor() {
 
 // onKey handles a key press.
 func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
-	// ctrl+c quits from anywhere; a plain q only quits from the tree, since
-	// inside the logs and inspect views it means "back".
+	// ctrl+c quits from anywhere; a plain q only quits from the tabs, since
+	// inside the logs and inspect views it means "back" (and in a form it
+	// is just a letter).
 	if k.String() == "ctrl+c" {
 		p.Close()
 		return tea.Quit
 	}
-	// An open modal or full-screen view gets the keys first.
+	// An open modal, form, palette or full-screen view gets the keys first.
 	switch {
 	case p.modal != nil:
 		return p.onModalKey(k)
+	case p.form != nil:
+		return p.onFormKey(k)
+	case p.palette != nil:
+		return p.onPaletteKey(k)
 	case p.logs != nil:
 		return p.onLogsKey(k)
 	case p.inspect != nil:
@@ -310,20 +402,31 @@ func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
 		if key.Matches(k, p.keys.Help, p.keys.Close) {
 			p.showHelp = false
 		}
+		return nil
 	case key.Matches(k, p.keys.Help):
 		p.showHelp = true
+		return nil
+	case key.Matches(k, p.keys.Palette):
+		p.openPalette()
+		return nil
 	case key.Matches(k, p.keys.NextTab):
-		p.tab = (p.tab + 1) % tabCount
+		return p.setTab((p.tab + 1) % tabCount)
 	case key.Matches(k, p.keys.PrevTab):
-		p.tab = (p.tab + tabCount - 1) % tabCount
+		return p.setTab((p.tab + tabCount - 1) % tabCount)
 	case key.Matches(k, p.keys.Tab1):
-		p.tab = tabContainers
+		return p.setTab(tabContainers)
 	case key.Matches(k, p.keys.Tab2):
-		p.tab = tabImages
+		return p.setTab(tabImages)
 	case key.Matches(k, p.keys.Tab3):
-		p.tab = tabCleanup
-	case p.tab != tabContainers:
-		// The other tabs have no keys of their own yet.
+		return p.setTab(tabCleanup)
+	}
+	switch p.tab {
+	case tabImages:
+		return p.onImagesKey(k)
+	case tabCleanup:
+		return p.onCleanupKey(k)
+	}
+	switch {
 	case key.Matches(k, p.keys.Up):
 		p.move(-1)
 	case key.Matches(k, p.keys.Down):
@@ -331,43 +434,47 @@ func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, p.keys.Toggle):
 		p.toggle()
 	default:
-		// Container actions; project rows ignore them.
-		if r, ok := p.selected(); ok && r.kind == rowContainer {
-			cmd, _ := p.onContainerKey(k, r.container)
-			return cmd
+		r, ok := p.selected()
+		switch {
+		case !ok:
+		case r.kind == rowContainer:
+			return p.containerAction(p.containerKeyAction(k), r.container)
+		case !r.standalone():
+			return p.projectAction(p.projectKeyAction(k), r.project)
 		}
 	}
 	return nil
 }
 
 // onClick selects a tab or a tree row; a click on a group also toggles it.
-func (p *Panel) onClick(m tea.MouseClickMsg) {
-	if m.Button != tea.MouseLeft || p.modal != nil || p.logs != nil || p.inspect != nil {
-		return
+func (p *Panel) onClick(m tea.MouseClickMsg) tea.Cmd {
+	if m.Button != tea.MouseLeft || p.modal != nil || p.form != nil || p.palette != nil ||
+		p.logs != nil || p.inspect != nil {
+		return nil
 	}
 	if m.Y == lineTabs {
 		x := 0
 		for i, label := range tabLabels {
 			w := ansi.StringWidth(label) + 2 // " LABEL "
 			if m.X >= x && m.X < x+w {
-				p.tab = tab(i)
-				return
+				return p.setTab(tab(i))
 			}
 			x += w + 1
 		}
-		return
+		return nil
 	}
 	treeW, _ := p.paneWidths()
 	idx := p.offset + m.Y - bodyTop
 	if p.tab != tabContainers || p.showHelp || m.X >= treeW ||
 		m.Y < bodyTop || m.Y >= bodyTop+p.bodyHeight() || idx >= len(p.rows) {
-		return
+		return nil
 	}
 	p.cursor = idx
 	p.scrollToCursor()
 	if p.rows[idx].kind == rowGroup {
 		p.toggle()
 	}
+	return nil
 }
 
 // capitalize upper-cases the first letter of a message, so error texts

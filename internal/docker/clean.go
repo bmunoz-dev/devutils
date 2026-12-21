@@ -37,6 +37,26 @@ const (
 	CleanNamedVolumes     CleanCategory = "named_volumes"
 )
 
+// categoryLabels are the Spanish titles of the categories (see CategoryLabel).
+var categoryLabels = map[CleanCategory]string{
+	CleanContainers:       "Contenedores detenidos",
+	CleanDanglingImages:   "Imágenes colgantes",
+	CleanUnusedImages:     "Imágenes sin uso",
+	CleanNetworks:         "Redes sin uso",
+	CleanBuildCache:       "Caché de build",
+	CleanAnonymousVolumes: "Volúmenes anónimos",
+	CleanNamedVolumes:     "Volúmenes con nombre",
+}
+
+// CategoryLabel returns the Spanish title of a category, shared by the CLI
+// and the panel. Unknown categories come back as their raw value.
+func CategoryLabel(c CleanCategory) string {
+	if l, ok := categoryLabels[c]; ok {
+		return l
+	}
+	return string(c)
+}
+
 // canonicalOrder fixes the order of CleanPlan.Categories, which is also the
 // order shown to the user.
 var canonicalOrder = []CleanCategory{

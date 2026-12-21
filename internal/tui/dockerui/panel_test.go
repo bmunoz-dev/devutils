@@ -392,7 +392,7 @@ func TestPanel_MouseClickSelectsRow(t *testing.T) {
 	x := ansi.StringWidth(tabs[:strings.Index(tabs, "IMÁGENES")]) + 1
 	_, cmd = p.Update(tea.MouseClickMsg{X: x, Y: lineIndex(p, "IMÁGENES"), Button: tea.MouseLeft})
 	drain(t, p, cmd)
-	if !strings.Contains(view(p), "Próximamente") {
+	if !strings.Contains(view(p), "REPOSITORIO:TAG") {
 		t.Errorf("click on IMÁGENES should switch tab:\n%s", view(p))
 	}
 }
@@ -402,12 +402,15 @@ func TestPanel_TabsAndHelp(t *testing.T) {
 	drain(t, p, p.Init())
 
 	press(t, p, "2")
-	if !strings.Contains(view(p), "Próximamente") {
-		t.Errorf("tab 2 should show the placeholder:\n%s", view(p))
+	if !strings.Contains(view(p), "REPOSITORIO:TAG") {
+		t.Errorf("tab 2 should show the images:\n%s", view(p))
 	}
 	press(t, p, "tab") // 2 → 3
+	if !strings.Contains(view(p), "Limpieza segura") {
+		t.Errorf("tab 3 should show the cleanup totals:\n%s", view(p))
+	}
 	press(t, p, "tab") // 3 → 1 (wraps)
-	if strings.Contains(view(p), "Próximamente") || !strings.Contains(view(p), "sueltos") {
+	if strings.Contains(view(p), "REPOSITORIO:TAG") || !strings.Contains(view(p), "sueltos") {
 		t.Errorf("tab should wrap back to the containers tab:\n%s", view(p))
 	}
 

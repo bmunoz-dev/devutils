@@ -18,32 +18,52 @@ import (
 // own files because they are full-screen views.
 
 // modal is a confirmation question shown over the body. While it is open it
-// receives every key; onYes builds the command that runs on a "yes".
+// receives every key; onYes builds the command that runs on a "yes", and
+// onNo (optional) runs on a "no".
 type modal struct {
 	confirm components.Confirm
 	onYes   func() tea.Cmd
+	onNo    func()
 }
 
-// onContainerKey handles the keys that act on the selected container. It
-// reports false when k is not one of them.
-func (p *Panel) onContainerKey(k tea.KeyPressMsg, c docker.Container) (tea.Cmd, bool) {
+// containerKeyAction maps a key to the container action it triggers, or ""
+// when k is not a container key. The palette uses the same action names.
+func (p *Panel) containerKeyAction(k tea.KeyPressMsg) string {
 	switch {
 	case key.Matches(k, p.keys.Logs):
-		return p.openLogs(c), true
+		return actLogs
 	case key.Matches(k, p.keys.Inspect):
-		return p.openInspect(c), true
+		return actInspect
 	case key.Matches(k, p.keys.Shell):
-		return p.openShell(c), true
+		return actShell
 	case key.Matches(k, p.keys.Restart):
-		p.askRestart(c)
-		return nil, true
+		return actRestart
 	case key.Matches(k, p.keys.StopStart):
-		return p.toggleRunning(c), true
+		return actToggle
 	case key.Matches(k, p.keys.Remove):
-		p.askRemove(c)
-		return nil, true
+		return actRemove
 	}
-	return nil, false
+	return ""
+}
+
+// containerAction runs a container action, whether it came from a key or
+// from the palette.
+func (p *Panel) containerAction(action string, c docker.Container) tea.Cmd {
+	switch action {
+	case actLogs:
+		return p.openLogs(c)
+	case actInspect:
+		return p.openInspect(c)
+	case actShell:
+		return p.openShell(c)
+	case actRestart:
+		p.askRestart(c)
+	case actToggle:
+		return p.toggleRunning(c)
+	case actRemove:
+		p.askRemove(c)
+	}
+	return nil
 }
 
 // onModalKey feeds a key to the open confirmation and closes it on an answer.
@@ -57,6 +77,9 @@ func (p *Panel) onModalKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.onYes()
 	case components.ConfirmNo:
 		p.modal = nil
+		if m.onNo != nil {
+			m.onNo()
+		}
 	}
 	return nil
 }

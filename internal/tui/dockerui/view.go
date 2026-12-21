@@ -27,16 +27,22 @@ func (p *Panel) helpBar() string {
 	hc := helpContext{
 		tab:       p.tab,
 		confirm:   p.modal != nil,
+		form:      p.form != nil,
+		palette:   p.palette != nil,
 		logs:      p.logs != nil,
 		filtering: p.logs != nil && p.logs.editing,
 		inspect:   p.inspect != nil,
 	}
 	if r, ok := p.selected(); ok {
 		hc.onProject = r.kind == rowGroup && !r.down()
-		if r.kind == rowContainer {
+		switch {
+		case r.kind == rowContainer:
 			hc.container = &r.container
+		case !r.standalone():
+			hc.project = &r.project
 		}
 	}
+	_, hc.image = p.selectedImage()
 	return components.HelpBar(p.keys.shortHelp(hc), p.width, p.theme)
 }
 
@@ -65,12 +71,18 @@ func (p *Panel) render() string {
 		lines = append(lines[:1], p.inspectBody()...)
 	case p.modal != nil:
 		lines = append(lines, p.modalLines()...)
+	case p.form != nil:
+		lines = append(lines, p.formLines()...)
+	case p.palette != nil:
+		lines = append(lines, p.paletteLines()...)
 	case p.showHelp:
 		lines = append(lines, p.fullHelpLines()...)
-	case p.tab == tabContainers:
-		lines = append(lines, p.containersBody()...)
+	case p.tab == tabImages:
+		lines = append(lines, p.imagesBody()...)
+	case p.tab == tabCleanup:
+		lines = append(lines, p.cleanupBody()...)
 	default:
-		lines = append(lines, p.placeholderBody()...)
+		lines = append(lines, p.containersBody()...)
 	}
 	return strings.Join(append(lines, p.statusLine(), p.helpBar()), "\n")
 }
@@ -123,13 +135,6 @@ func (p *Panel) containersBody() []string {
 	return lines
 }
 
-// placeholderBody fills the tabs that later tasks implement.
-func (p *Panel) placeholderBody() []string {
-	lines := make([]string, p.bodyHeight())
-	lines[0] = p.theme.Dim.Render(fit("Próximamente en esta pestaña.", p.width))
-	return lines
-}
-
 // fullHelpLines is the "?" overlay: every key with its description.
 func (p *Panel) fullHelpLines() []string {
 	t := p.theme
@@ -158,6 +163,12 @@ func (p *Panel) statusLine() string {
 		return t.Danger.Render(fit(p.status.text, p.width))
 	case p.status.text != "":
 		return t.Status.Render(fit(p.status.text, p.width))
+	case p.tab == tabImages && p.imagesLoaded:
+		ids := map[string]bool{}
+		for _, r := range p.imageRows {
+			ids[r.image.ID] = true
+		}
+		return t.Status.Render(fit(fmt.Sprintf("%d imagen(es)", len(ids)), p.width))
 	case !p.loaded:
 		return t.Status.Render(fit("Cargando contenedores…", p.width))
 	}

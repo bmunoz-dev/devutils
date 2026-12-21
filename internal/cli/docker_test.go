@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/bmunoz-dev/devutils/internal/docker"
 )
 
 // Without a terminal, `devutils docker` cannot open the panel: it lists the
@@ -30,5 +33,20 @@ func TestDocker_JSONPrintsPs(t *testing.T) {
 	}
 	if got := strings.TrimSpace(h.out.String()); !strings.HasPrefix(got, "[") || !strings.Contains(got, `"name":"api"`) {
 		t.Errorf("docker --json should print the containers as JSON, got %q", got)
+	}
+}
+
+// On a terminal with the engine down and autostart off, the panel is not
+// opened: the command fails like the others, before any TUI starts.
+func TestDocker_PanelEngineDownNoStart(t *testing.T) {
+	h := newHarness(t)
+	h.deps.IsTTY = func() bool { return true }
+	h.svc.PingErr = errors.New("connection refused")
+	err := h.run("docker", "--no-start")
+	if !errors.Is(err, docker.ErrEngineDown) || !strings.Contains(err.Error(), "devutils docker engine start") {
+		t.Fatalf("err = %v, want ErrEngineDown with the start hint", err)
+	}
+	if len(h.runner.runs) != 0 {
+		t.Errorf("--no-start must not try to start the engine, got %v", h.runner.runs)
 	}
 }

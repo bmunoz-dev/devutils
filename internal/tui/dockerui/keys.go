@@ -20,10 +20,19 @@ type keyMap struct {
 	Help, Close key.Binding
 	Quit        key.Binding
 
-	// Container actions (containers tab, container row selected).
+	// Container actions (containers tab, container row selected). Remove
+	// also deletes the selected image in the images tab.
 	Logs, Inspect, Shell key.Binding
 	Restart, StopStart   key.Binding
 	Remove               key.Binding
+
+	// Compose project actions (containers tab, project header selected).
+	ProjectUp, ProjectDown       key.Binding
+	ProjectRestart, ProjectBuild key.Binding
+
+	Pull    key.Binding // images tab: download an image
+	Clean   key.Binding // cleanup tab: open the wizard
+	Palette key.Binding // action palette
 
 	// Inside the logs and inspect views.
 	Back                  key.Binding
@@ -57,6 +66,15 @@ func newKeyMap() keyMap {
 		StopStart: b("x", "detener/iniciar", "x"),
 		Remove:    b("D", "eliminar", "D"),
 
+		ProjectUp:      b("u", "levantar proyecto", "u"),
+		ProjectDown:    b("d", "bajar proyecto", "d"),
+		ProjectRestart: b("R", "reiniciar proyecto", "R"),
+		ProjectBuild:   b("b", "construir proyecto", "b"),
+
+		Pull:    b("p", "descargar imagen", "p"),
+		Clean:   b("enter", "asistente de limpieza", "enter"),
+		Palette: b("/", "paleta de acciones", "/"),
+
 		Back:       b("esc/q", "volver", "esc", "q"),
 		PageUp:     b("pgup", "página arriba", "pgup"),
 		PageDown:   b("pgdn", "página abajo", "pgdown"),
@@ -76,12 +94,16 @@ func hint(b key.Binding) components.KeyHint {
 // helpContext says what is selected or open, which decides the hints.
 type helpContext struct {
 	tab       tab
-	onProject bool // a project header that can be folded is selected
+	onProject bool            // a project header that can be folded is selected
+	project   *docker.Project // a Compose project header is selected (may be down)
 	container *docker.Container
+	image     bool // an image row is selected (images tab)
 	logs      bool // logs view open
 	filtering bool // logs filter box open
 	inspect   bool // inspect view open
 	confirm   bool // confirmation open
+	form      bool // a wizard or prompt form open
+	palette   bool // action palette open
 }
 
 // shortHelp is the always-visible help bar for the current context.
@@ -90,6 +112,10 @@ func (k keyMap) shortHelp(c helpContext) []components.KeyHint {
 	switch {
 	case c.confirm:
 		return []components.KeyHint{h("s/n", "responder"), h("ctrl+c", "salir")}
+	case c.palette:
+		return []components.KeyHint{h("↑/↓", "mover"), h("enter", "elegir"), h("esc", "cerrar")}
+	case c.form:
+		return []components.KeyHint{h("enter", "seguir"), h("shift+tab", "atrás"), h("esc", "cancelar")}
 	case c.filtering:
 		return []components.KeyHint{h("enter", "aplicar"), h("esc", "limpiar")}
 	case c.logs:
@@ -99,10 +125,18 @@ func (k keyMap) shortHelp(c helpContext) []components.KeyHint {
 		return []components.KeyHint{h("↑/↓", "variable"), h("v", "mostrar valor"), h("esc", "volver")}
 	}
 	var hints []components.KeyHint
-	if c.tab == tabContainers {
+	switch c.tab {
+	case tabContainers:
 		hints = append(hints, h("↑/↓", "mover"))
 		if c.onProject {
 			hints = append(hints, h("enter", "plegar"))
+		}
+		if pr := c.project; pr != nil {
+			// A project that is down has no containers: it can only go up.
+			hints = append(hints, h("u", "levantar"))
+			if pr.State != docker.ProjectDown {
+				hints = append(hints, h("d", "bajar"), h("R", "reiniciar"), h("b", "construir"))
+			}
 		}
 		if ct := c.container; ct != nil {
 			toggle := "iniciar"
@@ -112,8 +146,16 @@ func (k keyMap) shortHelp(c helpContext) []components.KeyHint {
 			hints = append(hints, hint(k.Logs), h("i", "inspeccionar"), hint(k.Shell),
 				hint(k.Restart), h("x", toggle), hint(k.Remove))
 		}
+	case tabImages:
+		hints = append(hints, h("↑/↓", "mover"))
+		if c.image {
+			hints = append(hints, hint(k.Remove))
+		}
+		hints = append(hints, h("p", "descargar"))
+	case tabCleanup:
+		hints = append(hints, h("enter", "asistente"))
 	}
-	return append(hints, h("tab", "pestaña"), hint(k.Help), hint(k.Quit))
+	return append(hints, h("/", "acciones"), h("tab", "pestaña"), hint(k.Help), hint(k.Quit))
 }
 
 // fullHelp lists every binding for the "?" overlay.
@@ -122,6 +164,8 @@ func (k keyMap) fullHelp() []key.Binding {
 		k.Up, k.Down, k.Toggle, k.NextTab, k.PrevTab,
 		k.Tab1, k.Tab2, k.Tab3,
 		k.Logs, k.Inspect, k.Shell, k.Restart, k.StopStart, k.Remove,
+		k.ProjectUp, k.ProjectDown, k.ProjectRestart, k.ProjectBuild,
+		k.Pull, k.Clean, k.Palette,
 		k.LogsPause, k.LogsFilter, k.LogsEnd, k.Reveal, k.Back,
 		k.Help, k.Close, k.Quit,
 	}
