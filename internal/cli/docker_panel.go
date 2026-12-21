@@ -64,9 +64,9 @@ func runPanel(deps Deps, cmd *cobra.Command) error {
 	var model tea.Model = panel
 	var app *dockerui.App
 	if !engineUp {
-		app = dockerui.NewApp(panel, func(ctx context.Context, progress func(string)) error {
+		app = dockerui.NewApp(panel, func(ctx context.Context, progress, warn func(string)) error {
 			c := e.controller()
-			c.Progress = progress // to the wait screen instead of stderr
+			c.Progress, c.Warn = progress, warn // to the wait screen instead of stderr
 			return c.EnsureRunning(ctx, true)
 		})
 		defer app.Close()

@@ -45,6 +45,10 @@ func newEngineCmd(deps Deps) *cobra.Command {
 				if e.endpoint.ContextName != "" {
 					fmt.Fprintf(out, "contexto: %s\n", e.endpoint.ContextName)
 				}
+				if status == docker.EngineNoAccess {
+					// The ping error says how to get the permission.
+					e.info("%v", e.controller().EnsureRunning(cmd.Context(), false))
+				}
 				return nil
 			},
 		},
@@ -59,9 +63,14 @@ func newEngineCmd(deps Deps) *cobra.Command {
 					return err
 				}
 				ctrl := e.controller()
-				if ctrl.Status(cmd.Context()) == docker.EngineRunning {
+				switch ctrl.Status(cmd.Context()) {
+				case docker.EngineRunning:
 					e.info("Docker ya está corriendo.")
 					return nil
+				case docker.EngineNoAccess:
+					// Not a stopped engine: return the permission error,
+					// which says how to fix it, instead of starting anything.
+					return ctrl.EnsureRunning(cmd.Context(), false)
 				}
 				if err := ctrl.Start(cmd.Context()); err != nil {
 					return err
@@ -94,8 +103,11 @@ func newEngineCmd(deps Deps) *cobra.Command {
 // engineStatusText translates the engine state for humans (JSON keeps the
 // raw value).
 func engineStatusText(s docker.EngineStatus) string {
-	if s == docker.EngineRunning {
+	switch s {
+	case docker.EngineRunning:
 		return "en ejecución"
+	case docker.EngineNoAccess:
+		return "sin permiso"
 	}
 	return "detenido"
 }

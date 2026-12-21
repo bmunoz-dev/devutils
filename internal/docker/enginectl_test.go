@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"strings"
@@ -248,3 +249,77 @@ func TestExecRunner_CommandSetsEnvDirArgs(t *testing.T) {
 		t.Fatalf("last env = %q", last)
 	}
 }
+
+func TestStart_WarnsWhenDesktopWillOpenItsWindow(t *testing.T) {
+	dir := t.TempDir()
+	settings := writeSettings(t, dir, "settings-store.json", `{}`)
+	r, p := &fakeRunner{}, &fakePinger{failures: 1}
+	c, msgs := newController(r, p, "linux", true)
+	var warnings []string
+	c.DesktopSettings = []string{settings}
+	c.Warn = func(m string) { warnings = append(warnings, m) }
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || warnings[0] != DashboardHint {
+		t.Fatalf("warnings = %q, want [%q]", warnings, DashboardHint)
+	}
+	for _, m := range *msgs {
+		if m == DashboardHint {
+			t.Fatal("with Warn set, the hint must not also go to Progress")
+		}
+	}
+}
+
+func TestStart_NoWarningWhenWindowDisabledOrUnknown(t *testing.T) {
+	dir := t.TempDir()
+	off := writeSettings(t, dir, "settings-store.json", `{"OpenUIOnStartupDisabled": true}`)
+	for _, files := range [][]string{{off}, nil} {
+		c, msgs := newController(&fakeRunner{}, &fakePinger{failures: 1}, "linux", true)
+		c.DesktopSettings = files
+		if err := c.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range *msgs {
+			if m == DashboardHint {
+				t.Fatalf("files %v: unexpected hint", files)
+			}
+		}
+	}
+}
+
+func TestStart_WarningFallsBackToProgress(t *testing.T) {
+	settings := writeSettings(t, t.TempDir(), "settings-store.json", `{}`)
+	c, msgs := newController(&fakeRunner{}, &fakePinger{failures: 1}, "linux", true)
+	c.DesktopSettings = []string{settings}
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range *msgs {
+		found = found || m == DashboardHint
+	}
+	if !found {
+		t.Fatalf("progress %q should carry the hint when Warn is nil", *msgs)
+	}
+}
+
+func TestEnsureRunning_PermissionDeniedDoesNotAutostart(t *testing.T) {
+	r := &fakeRunner{}
+	c, _ := newController(r, &fakePinger{}, "linux", false)
+	c.Pinger = pingerFunc(func(context.Context) error {
+		return fmt.Errorf("no se pudo conectar con Docker: %w", errEnginePermission)
+	})
+	err := c.EnsureRunning(context.Background(), true)
+	if !errors.Is(err, ErrEnginePermission) {
+		t.Fatalf("err = %v, want ErrEnginePermission", err)
+	}
+	if len(r.dockerCalls)+len(r.rawCalls) != 0 {
+		t.Fatal("a permission problem is not a stopped engine: nothing to start")
+	}
+}
+
+// pingerFunc adapts a function to the Pinger interface.
+type pingerFunc func(context.Context) error
+
+func (f pingerFunc) Ping(ctx context.Context) error { return f(ctx) }

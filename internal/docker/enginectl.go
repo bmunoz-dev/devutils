@@ -23,6 +23,10 @@ var (
 	// ErrNeedsManualStart means devutils cannot start or stop the engine by
 	// itself; the error message (see needsManual) says what to do instead.
 	ErrNeedsManualStart = errors.New("devutils no puede gestionar Docker")
+	// ErrEnginePermission means the engine's socket exists but the user may
+	// not open it. It is not a stopped engine, so devutils never tries to
+	// start one; the message says how to get the permission.
+	ErrEnginePermission = errors.New("sin permiso para usar Docker")
 )
 
 // EngineStatus is the state reported by EngineController.Status.
@@ -31,8 +35,9 @@ type EngineStatus string
 // Possible engine states; they are also the "status" values of
 // `engine status --json`.
 const (
-	EngineRunning EngineStatus = "running"
-	EngineStopped EngineStatus = "stopped"
+	EngineRunning  EngineStatus = "running"
+	EngineStopped  EngineStatus = "stopped"
+	EngineNoAccess EngineStatus = "no_access" // the socket exists but the user may not open it
 )
 
 // EngineController starts, stops and checks the Docker engine, autostarting
@@ -45,12 +50,28 @@ type EngineController struct {
 	Timeout   time.Duration    // total time to start and wait; 0 means 90s
 	PollEvery time.Duration    // interval between pings while waiting; 0 means 1s
 	Progress  func(msg string) // optional; CLI writes to stderr, TUI shows it in the spinner
+	// Warn receives a warning that should stay visible (the TUI keeps it
+	// under the spinner while progress messages change). Optional: when nil,
+	// warnings go to Progress.
+	Warn func(msg string)
+	// DesktopSettings are Docker Desktop's settings files (see
+	// DesktopSettingsFiles), read before starting it to warn when it will
+	// open its window. Empty means "do not check".
+	DesktopSettings []string
 }
 
 func (c *EngineController) progress(msg string) {
 	if c.Progress != nil {
 		c.Progress(msg)
 	}
+}
+
+func (c *EngineController) warn(msg string) {
+	if c.Warn != nil {
+		c.Warn(msg)
+		return
+	}
+	c.progress(msg)
 }
 
 func (c *EngineController) timeout() time.Duration {
@@ -74,12 +95,17 @@ func (c *EngineController) ping(ctx context.Context) error {
 	return c.Pinger.Ping(ctx)
 }
 
-// Status reports "running" when the engine answers a ping and "stopped"
+// Status reports "running" when the engine answers a ping, "no_access" when
+// its socket may not be opened (see ErrEnginePermission) and "stopped"
 // otherwise. We do not try to tell "stopped" from "unreachable for another
 // reason": for the user both mean "devutils cannot use Docker right now".
 func (c *EngineController) Status(ctx context.Context) EngineStatus {
-	if c.ping(ctx) == nil {
+	err := c.ping(ctx)
+	switch {
+	case err == nil:
 		return EngineRunning
+	case errors.Is(err, ErrEnginePermission):
+		return EngineNoAccess
 	}
 	return EngineStopped
 }
@@ -132,11 +158,15 @@ func (e wrapMsg) Unwrap() error { return e.sentinel }
 // autostart is true it tries Start; otherwise it fails with ErrEngineDown and
 // the command to start it.
 func (c *EngineController) EnsureRunning(ctx context.Context, autostart bool) error {
-	if c.ping(ctx) == nil {
+	err := c.ping(ctx)
+	if err == nil {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if errors.Is(err, ErrEnginePermission) {
+		return err // the engine may well be running; starting it would not help
 	}
 	if !autostart {
 		return wrapMsg{ErrEngineDown, ErrEngineDown.Error() + ". Inícialo con: devutils docker engine start"}
@@ -156,6 +186,9 @@ func (c *EngineController) Start(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, total)
 	defer cancel()
 
+	if DashboardOpensOnStart(c.DesktopSettings) {
+		c.warn(DashboardHint)
+	}
 	c.progress("Iniciando Docker Desktop…")
 	if err := c.launchDesktop(ctx); err != nil {
 		return err

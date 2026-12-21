@@ -14,6 +14,7 @@ import (
 type WaitScreen struct {
 	spinner spinner.Model
 	msg     string
+	note    string // stays under the message while it changes (see SetNote)
 	err     error
 	hint    string
 }
@@ -36,6 +37,10 @@ func (w WaitScreen) Update(msg tea.Msg) (WaitScreen, tea.Cmd) {
 // SetMessage changes the progress message.
 func (w WaitScreen) SetMessage(msg string) WaitScreen { w.msg = msg; return w }
 
+// SetNote sets a line shown under the progress message, for a warning that
+// must stay visible while the message changes.
+func (w WaitScreen) SetNote(note string) WaitScreen { w.note = note; return w }
+
 // SetError replaces the spinner with err and a recovery hint.
 func (w WaitScreen) SetError(err error, hint string) WaitScreen {
 	w.err, w.hint = err, hint
@@ -54,6 +59,10 @@ func (w WaitScreen) View(t tui.Theme, width, height int) string {
 		body = strings.Join(lines, "\n")
 	} else {
 		body = t.Accent.Render(w.spinner.View()) + " " + w.msg
+		if w.note != "" {
+			// Wrapped to the screen so a long warning is not cut off.
+			body += "\n\n" + t.Warn.Width(max(min(width-4, 72), 20)).Render(w.note)
+		}
 	}
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, body)
 }

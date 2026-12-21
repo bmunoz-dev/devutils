@@ -46,7 +46,7 @@ func (e *Engine) Close() error { return e.cli.Close() }
 func (e *Engine) Ping(ctx context.Context) error {
 	res, err := e.cli.Ping(ctx, client.PingOptions{})
 	if err != nil {
-		return engineErr(err, "el motor de Docker no responde")
+		return engineErr(err, "no se pudo conectar con Docker")
 	}
 	if res.OSType != "" {
 		e.mu.Lock()

@@ -15,11 +15,16 @@ import (
 // whole screen (and every message) over to the Panel.
 
 // StartFunc starts the engine and returns once it answers (or failed).
-// progress receives Spanish progress messages for the wait screen.
-type StartFunc func(ctx context.Context, progress func(string)) error
+// progress receives Spanish progress messages for the wait screen; each one
+// replaces the previous. warn receives a warning that stays on screen under
+// the progress (for example, that Docker Desktop will open its window).
+type StartFunc func(ctx context.Context, progress, warn func(string)) error
 
 // engineProgressMsg is one progress message of the engine start.
 type engineProgressMsg string
+
+// engineWarningMsg is a warning of the engine start; it stays on screen.
+type engineWarningMsg string
 
 // engineReadyMsg reports the end of the engine start; err is nil when the
 // engine answers.
@@ -35,7 +40,7 @@ type App struct {
 	start    StartFunc
 	ctx      context.Context // cancelled by Close or when the user gives up
 	cancel   context.CancelFunc
-	progress chan string // engine progress, from the start command to Update
+	progress chan tea.Msg // engine progress and warnings, from the start command to Update
 
 	wait    components.WaitScreen
 	waiting bool  // the wait screen is shown (starting, or the start failed)
@@ -58,7 +63,7 @@ func NewApp(panel *Panel, start StartFunc) *App {
 		start:    start,
 		ctx:      ctx,
 		cancel:   cancel,
-		progress: make(chan string, progressBuffer),
+		progress: make(chan tea.Msg, progressBuffer),
 		wait:     components.NewWaitScreen("Iniciando Docker…"),
 		waiting:  true,
 		width:    80,
@@ -88,12 +93,15 @@ func (a *App) startEngine() tea.Cmd {
 	ctx, start, ch := a.ctx, a.start, a.progress
 	return func() tea.Msg {
 		defer close(ch)
-		err := start(ctx, func(msg string) {
+		send := func(msg tea.Msg) {
 			select {
 			case ch <- msg:
 			case <-ctx.Done():
 			}
-		})
+		}
+		err := start(ctx,
+			func(s string) { send(engineProgressMsg(s)) },
+			func(s string) { send(engineWarningMsg(s)) })
 		return engineReadyMsg{err: err}
 	}
 }
@@ -106,7 +114,7 @@ func (a *App) listenProgress() tea.Cmd {
 		if !ok {
 			return nil
 		}
-		return engineProgressMsg(msg)
+		return msg
 	}
 }
 
@@ -125,6 +133,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !a.failed {
 			a.wait = a.wait.SetMessage(string(msg))
 		}
+		return a, a.listenProgress()
+	case engineWarningMsg:
+		a.wait = a.wait.SetNote(string(msg))
 		return a, a.listenProgress()
 	case engineReadyMsg:
 		if msg.err != nil {
@@ -154,7 +165,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // hintFor is the recovery hint for a start error. When the engine must be
 // started by hand, the error already says how, so no hint is added.
 func hintFor(err error) string {
-	if errors.Is(err, docker.ErrNeedsManualStart) {
+	// These messages already say what to do; starting the engine would
+	// not help with a permission problem.
+	if errors.Is(err, docker.ErrNeedsManualStart) || errors.Is(err, docker.ErrEnginePermission) {
 		return ""
 	}
 	return startHint

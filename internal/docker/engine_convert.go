@@ -383,12 +383,20 @@ func writePullProgress(w io.Writer, msgs iter.Seq2[jsonstream.Message, error]) e
 // connect to the Docker daemon at unix://…"). It matches ErrEngineDown.
 var errEngineUnreachable = wrapMsg{ErrEngineDown, "Docker no responde (¿se apagó el motor?)"}
 
+// errEnginePermission replaces the SDK's "permission denied while trying to
+// connect to the docker API". It matches ErrEnginePermission. On a native
+// Linux engine the socket belongs to the docker group, and joining the
+// group only takes effect in a new session.
+var errEnginePermission = wrapMsg{ErrEnginePermission, "sin permiso para usar el socket de Docker: " +
+	"añade tu usuario al grupo docker («sudo usermod -aG docker $USER») y vuelve a iniciar sesión"}
+
 // engineErr adds Spanish context to an SDK error ("no se pudo detener «x»:
 // <cause>"); %w keeps the cause reachable through errors.Is/As. A nil err
 // stays nil so callers can wrap unconditionally.
 //
 // When the engine cannot be reached at all (socket missing, connection
-// refused, Docker Desktop turned off), the cause becomes errEngineUnreachable,
+// refused, Docker Desktop turned off), the cause becomes errEngineUnreachable
+// (or errEnginePermission when the socket exists but may not be opened),
 // so callers can test errors.Is(err, ErrEngineDown) without importing the SDK
 // and users never see the raw dial error.
 func engineErr(err error, format string, a ...any) error {
@@ -396,7 +404,14 @@ func engineErr(err error, format string, a ...any) error {
 		return nil
 	}
 	if client.IsErrConnectionFailed(err) {
-		err = errEngineUnreachable
+		// The SDK reports a socket it may not open as a connection failure
+		// too, with this text (moby client v0.6.4, request.go); it does not
+		// wrap os.ErrPermission, so the text is all there is to go on.
+		if strings.Contains(err.Error(), "permission denied") {
+			err = errEnginePermission
+		} else {
+			err = errEngineUnreachable
+		}
 	}
 	return fmt.Errorf(format+": %w", append(a, err)...)
 }

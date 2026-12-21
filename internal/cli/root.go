@@ -39,6 +39,11 @@ type Deps struct {
 	// EngineTimeout and EnginePollEvery tune the engine autostart wait;
 	// zero means the defaults (90 s and 1 s). Tests make them tiny.
 	EngineTimeout, EnginePollEvery time.Duration
+	// DesktopSettings are Docker Desktop's settings files, read before
+	// autostarting it to warn when it will open its window (see
+	// docker.DesktopSettingsFiles). Empty means "do not check"; tests leave
+	// it empty or point it to a temporary file.
+	DesktopSettings []string
 }
 
 // NewRootCmd builds the root command and its subcommands.

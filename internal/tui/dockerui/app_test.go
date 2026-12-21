@@ -3,6 +3,7 @@ package dockerui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func appView(a *App) string { return ansi.Strip(a.View().Content) }
 
 func TestWaitScreen_ThenPanel(t *testing.T) {
 	panel := newTestPanel(t, fixture())
-	app := NewApp(panel, func(ctx context.Context, progress func(string)) error { return nil })
+	app := NewApp(panel, func(ctx context.Context, progress, warn func(string)) error { return nil })
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	app.Update(engineProgressMsg("Iniciando Docker Desktop…"))
@@ -82,7 +83,7 @@ func TestWaitScreen_ManualStartHasNoExtraHint(t *testing.T) {
 }
 
 func TestWaitScreen_StartReportsProgress(t *testing.T) {
-	app := NewApp(newTestPanel(t, fixture()), func(ctx context.Context, progress func(string)) error {
+	app := NewApp(newTestPanel(t, fixture()), func(ctx context.Context, progress, warn func(string)) error {
 		progress("Iniciando Docker Desktop…")
 		return nil
 	})
@@ -106,5 +107,34 @@ func TestWaitScreen_CtrlCWhileWaiting(t *testing.T) {
 	}
 	if !errors.Is(app.Err(), context.Canceled) {
 		t.Errorf("Err = %v, want context.Canceled (exit 130)", app.Err())
+	}
+}
+
+// A warning stays on the wait screen while the progress messages change.
+func TestWaitScreen_WarningStaysVisible(t *testing.T) {
+	app := NewApp(newTestPanel(t, fixture()), func(ctx context.Context, progress, warn func(string)) error {
+		warn(docker.DashboardHint)
+		progress("Iniciando Docker Desktop…")
+		return nil
+	})
+	app.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
+	if msg, ok := app.startEngine()().(engineReadyMsg); !ok || msg.err != nil {
+		t.Fatalf("start command returned %#v", msg)
+	}
+	for msg := app.listenProgress()(); msg != nil; msg = app.listenProgress()() {
+		app.Update(msg)
+	}
+	app.Update(engineProgressMsg("Esperando al motor de Docker… (3s)"))
+	out := appView(app)
+	if !strings.Contains(out, "Esperando al motor de Docker… (3s)") || !strings.Contains(out, "Docker Desktop abrirá su ventana") {
+		t.Errorf("progress and warning should both be on screen:\n%s", out)
+	}
+}
+
+func TestWaitScreen_PermissionErrorHasNoExtraHint(t *testing.T) {
+	app := NewApp(newTestPanel(t, fixture()), nil)
+	app.Update(engineReadyMsg{err: fmt.Errorf("x: %w", docker.ErrEnginePermission)})
+	if out := appView(app); strings.Contains(out, "engine start") {
+		t.Errorf("starting the engine does not fix a permission problem:\n%s", out)
 	}
 }

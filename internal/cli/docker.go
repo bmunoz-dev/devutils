@@ -130,6 +130,10 @@ func (e *dockerEnv) controller() *docker.EngineController {
 		Timeout:   e.deps.EngineTimeout,
 		PollEvery: e.deps.EnginePollEvery,
 		Progress:  func(msg string) { e.info("%s", msg) },
+		// Warnings go to stderr like progress (Warn nil), but even with
+		// --quiet: they explain something the user will see happen.
+		Warn:            func(msg string) { e.printer.Infof("%s\n", msg) },
+		DesktopSettings: e.deps.DesktopSettings,
 	}
 }
 

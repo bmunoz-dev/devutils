@@ -44,7 +44,17 @@ Si Docker Desktop está apagado, devutils lo arranca, muestra el progreso por st
 
 ### Nota sobre Docker Desktop
 
-Para que el autoarranque no abra la ventana de Docker Desktop, desactiva *Open Docker Dashboard when Docker Desktop starts* en Settings → General.
+Docker Desktop abre su ventana cada vez que arranca, lo arranque quien lo arranque, salvo que desactives *Open Docker Dashboard when Docker Desktop starts* en Settings → General. Antes de arrancarlo, devutils lee esa opción (no la cambia) y, si sigue activada, avisa por stderr, o bajo el indicador de espera en el panel. Aun con la opción desactivada, Docker Desktop sigue mostrando su icono en la barra del sistema mientras corre, porque el motor vive dentro de su máquina virtual. Para no depender de Docker Desktop, usa el motor nativo (ver abajo).
+
+### Motor de Docker nativo (sin Docker Desktop)
+
+devutils funciona igual con Docker Engine instalado directamente en Linux (el paquete `docker-ce`, sin máquina virtual): usa el socket `/var/run/docker.sock` cuando el contexto activo es `default` (o el que indique `DOCKER_HOST`). Lo único que cambia es que devutils no arranca ni detiene ese motor, porque haría falta `sudo`; en su lugar muestra el comando que hay que ejecutar.
+
+Para tenerlo, instala Docker Engine siguiendo la guía oficial de Docker para Ubuntu, añade tu usuario al grupo `docker` (`sudo usermod -aG docker $USER`) y vuelve a iniciar sesión. Si no quieres que el motor esté corriendo desde el arranque del equipo, deja que systemd lo inicie la primera vez que algo lo use: `sudo systemctl disable docker.service` y `sudo systemctl enable --now docker.socket`. Así el primer comando de devutils (o de `docker`) lo despierta sin `sudo`; ese primero tarda un par de segundos más. Si el motor tarda más de 3 segundos en responder, ese primer comando falla y basta con repetirlo. Por último, `docker context use default` hace que devutils y el CLI de Docker usen el motor nativo en lugar de Docker Desktop.
+
+Ten en cuenta que los contenedores, imágenes y volúmenes de Docker Desktop viven en su máquina virtual y el motor nativo no los ve. Los volúmenes con datos (por ejemplo, bases de datos) hay que copiarlos antes de dejar de usar Docker Desktop; las imágenes se vuelven a descargar o construir. Mientras tanto, los dos motores pueden convivir y `docker context use desktop-linux` o `docker context use default` elige cuál usar.
+
+Si el socket existe pero tu usuario no tiene permiso para abrirlo (por ejemplo, justo después de añadirte al grupo `docker` sin volver a iniciar sesión), devutils lo dice así en vez de tratar el motor como apagado, y no intenta arrancar nada.
 
 ## Referencia de comandos
 
@@ -71,7 +81,7 @@ Todos los comandos de Docker cuelgan de `devutils docker`. Un contenedor se pued
 | `devutils docker compose down <proyecto>` | Detiene y elimina un proyecto |
 | `devutils docker compose restart\|build\|logs <proyecto>` | Reinicia, construye o muestra los logs (`logs -f` los sigue) |
 | `devutils docker clean [opciones]` | Libera espacio (ver abajo) |
-| `devutils docker engine status\|start\|stop` | Estado, arranque y parada del motor (`stop` detiene Docker Desktop) |
+| `devutils docker engine status\|start\|stop` | Estado (en ejecución, detenido o sin permiso; en `--json`: `running`, `stopped` o `no_access`), arranque y parada del motor (`stop` detiene Docker Desktop) |
 
 Opciones globales, válidas en todos los comandos:
 

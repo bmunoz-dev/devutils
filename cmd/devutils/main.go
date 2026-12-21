@@ -26,6 +26,9 @@ func main() {
 
 	// A config path error just means "use the defaults".
 	configPath, _ := config.DefaultPath()
+	// Without a home folder Docker Desktop's settings cannot be found; the
+	// warning about its window is then just skipped.
+	home, _ := os.UserHomeDir()
 
 	err := cli.Execute(ctx, cli.Deps{
 		Stdout:  os.Stdout,
@@ -43,6 +46,9 @@ func main() {
 			return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 		},
 		ConfigPath: configPath,
+		// Read (never written) before autostarting Docker Desktop, to warn
+		// when it is going to open its window.
+		DesktopSettings: docker.DesktopSettingsFiles(runtime.GOOS, home, os.Getenv("APPDATA")),
 	})
 	stop() // os.Exit skips deferred calls
 	os.Exit(exitcode.Code(err))
