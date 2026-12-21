@@ -77,6 +77,27 @@ func TestImagesRm_Yes(t *testing.T) {
 	}
 }
 
+// Before confirming, rm lists each reference with the space it frees, and
+// says when a reference matches nothing or is only one of several tags.
+func TestImagesRm_ShowsSizes(t *testing.T) {
+	h := newHarness(t)
+	withImages(h)
+	if err := h.run("docker", "images", "rm", "--yes", "app:1", "fedcba98", "zzz"); err != nil {
+		t.Fatal(err)
+	}
+	stderr := h.errBuf.String()
+	for _, want := range []string{
+		"app:1  0B (también se llama app:latest: solo se quita esta etiqueta)",
+		"fedcba98  5MiB",
+		"zzz  (no encontrada)",
+		"Se liberarán ~5MiB",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+}
+
 func TestImagesPull(t *testing.T) {
 	h := newHarness(t)
 	if err := h.run("docker", "images", "pull", "alpine:3"); err != nil {
