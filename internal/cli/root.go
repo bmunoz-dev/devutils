@@ -56,8 +56,13 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			return nil
 		},
-		// Placeholder until the interactive menu exists.
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+		// With a terminal, open the menu of utilities; otherwise print the help.
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if isTTY(deps) {
+				return runMenu(deps, cmd)
+			}
+			return cmd.Help()
+		},
 	}
 	root.SetOut(deps.Stdout)
 	root.SetErr(deps.Stderr)

@@ -11,8 +11,6 @@ import (
 
 // ErrNoDockerCLI is returned when an operation needs the docker CLI and it is
 // not on PATH.
-//
-//nolint:staticcheck // user-facing Spanish message, intentionally capitalized
 var ErrNoDockerCLI = errors.New("Se necesita el comando docker en el PATH para Compose")
 
 // Runner executes the docker CLI (and a few other binaries) against the

@@ -1,0 +1,36 @@
+# Build and quality targets for devutils.
+
+# Version stamped into the binary: the git tag/commit, or "dev" outside git.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -ldflags "-X main.version=$(VERSION)"
+
+# staticcheck is run through `go run` so nothing has to be installed. It must
+# be built with the same Go as this module (go.mod says 1.27): staticcheck's
+# own go.mod asks for an older toolchain, and one built with it cannot
+# analyze our code. Pinning GOTOOLCHAIN to the active version fixes that.
+# `@latest` works (v0.8.2 when this was written); no version pin is needed.
+GOVERSION := $(shell go env GOVERSION)
+STATICCHECK := GOTOOLCHAIN=$(GOVERSION) go run honnef.co/go/tools/cmd/staticcheck@latest
+
+.PHONY: build build-windows test test-integration lint clean
+
+build:
+	go build $(LDFLAGS) -o devutils ./cmd/devutils
+
+build-windows:
+	GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o dist/devutils.exe ./cmd/devutils
+
+test:
+	go test ./...
+
+# Needs a running Docker engine.
+test-integration:
+	go test -tags integration ./internal/docker/
+
+lint:
+	go vet ./...
+	go vet -tags integration ./...
+	$(STATICCHECK) ./...
+
+clean:
+	rm -rf devutils dist
