@@ -238,6 +238,9 @@ func TestExecRunner_CommandSetsEnvDirArgs(t *testing.T) {
 	if cmd.Dir != "/tmp" || cmd.Args[len(cmd.Args)-1] != "-a" {
 		t.Fatalf("dir=%q args=%v", cmd.Dir, cmd.Args)
 	}
+	if cmd.WaitDelay <= 0 {
+		t.Fatal("WaitDelay must be set so a cancelled command cannot hang on inherited pipes")
+	}
 	last := cmd.Env[len(cmd.Env)-1]
 	if last != "DOCKER_HOST=unix:///x.sock" {
 		t.Fatalf("last env = %q", last)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 )
 
 // Runner executes the docker CLI (and a few other binaries) against the
@@ -20,6 +21,13 @@ type Runner interface {
 	// stdio unset, for tea.ExecProcess or other interactive use.
 	Command(ctx context.Context, dir string, args ...string) *exec.Cmd
 }
+
+// killWaitDelay bounds how long Wait lingers after the context is canceled
+// (the process is killed) or the process exits. Without it, a descendant that
+// inherits our stdout/stderr pipes (e.g. the Docker Desktop backend launched
+// by "docker desktop start --detach") would keep Run blocked until it closes
+// them, possibly past the engine start deadline.
+const killWaitDelay = 3 * time.Second
 
 // execRunner is the real Runner, backed by os/exec.
 type execRunner struct {
@@ -46,6 +54,7 @@ func (r execRunner) LookPath() error {
 func (r execRunner) RunRaw(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = r.env()
+	cmd.WaitDelay = killWaitDelay
 	return cmd.Run()
 }
 
@@ -55,6 +64,7 @@ func (r execRunner) Command(ctx context.Context, dir string, args ...string) *ex
 		cmd.Dir = dir
 	}
 	cmd.Env = r.env()
+	cmd.WaitDelay = killWaitDelay
 	return cmd
 }
 
