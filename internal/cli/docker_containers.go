@@ -24,34 +24,38 @@ func newPsCmd(deps Deps) *cobra.Command {
 		Use:   "ps",
 		Short: "Lista los contenedores",
 		Args:  noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			e := newDockerEnv(deps, cmd)
-			defer e.close()
-			svc, err := e.ready(cmd.Context())
-			if err != nil {
-				return err
-			}
-			list, err := svc.ListContainers(cmd.Context(), all)
-			if err != nil {
-				return err
-			}
-			if e.json {
-				return e.printer.JSON(normalizeContainers(list))
-			}
-			if len(list) == 0 {
-				e.info("No hay contenedores.")
-				return nil
-			}
-			rows := make([][]string, len(list))
-			for i, c := range list {
-				rows[i] = []string{containerName(c), orDash(c.Project), c.Status, c.Image, formatPorts(c.Ports)}
-			}
-			e.printer.Table([]string{"NOMBRE", "PROYECTO", "ESTADO", "IMAGEN", "PUERTOS"}, rows)
-			return nil
-		},
+		RunE:  func(cmd *cobra.Command, _ []string) error { return runPs(deps, cmd, all) },
 	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "incluye los contenedores detenidos")
 	return cmd
+}
+
+// runPs lists the containers (only running ones unless all) as a table or
+// JSON. `devutils docker` without a terminal uses it too.
+func runPs(deps Deps, cmd *cobra.Command, all bool) error {
+	e := newDockerEnv(deps, cmd)
+	defer e.close()
+	svc, err := e.ready(cmd.Context())
+	if err != nil {
+		return err
+	}
+	list, err := svc.ListContainers(cmd.Context(), all)
+	if err != nil {
+		return err
+	}
+	if e.json {
+		return e.printer.JSON(normalizeContainers(list))
+	}
+	if len(list) == 0 {
+		e.info("No hay contenedores.")
+		return nil
+	}
+	rows := make([][]string, len(list))
+	for i, c := range list {
+		rows[i] = []string{containerName(c), orDash(c.Project), c.Status, c.Image, formatPorts(c.Ports)}
+	}
+	e.printer.Table([]string{"NOMBRE", "PROYECTO", "ESTADO", "IMAGEN", "PUERTOS"}, rows)
+	return nil
 }
 
 // normalizeContainers makes the JSON contract stable: empty lists are []

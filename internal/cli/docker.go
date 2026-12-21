@@ -22,13 +22,20 @@ func newDockerCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "docker",
 		Short: "Gestiona contenedores y el motor de Docker",
+		Long: "Gestiona contenedores y el motor de Docker.\n\n" +
+			"Sin subcomando abre el panel interactivo; sin terminal (o con --json) lista los contenedores como «ps».",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErrorf("comando desconocido «%s» para «%s»", args[0], cmd.CommandPath())
 			}
 			return nil
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut || !isTTY(deps) {
+				return runPs(deps, cmd, false)
+			}
+			return runPanel(deps, cmd)
+		},
 	}
 	cmd.AddCommand(
 		newPsCmd(deps),
