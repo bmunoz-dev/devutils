@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/huh/v2"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
@@ -22,13 +23,7 @@ func confirm(d Deps, question string) (bool, error) {
 		return false, usageErrorf("%s: no hay terminal interactiva, añade --yes para confirmar", question)
 	}
 	var ok bool
-	form := huh.NewForm(huh.NewGroup(
-		huh.NewConfirm().
-			Title(question).
-			Affirmative("Sí").
-			Negative("No").
-			Value(&ok),
-	)).WithInput(d.Stdin).WithOutput(d.Stdout)
+	form := confirmForm(question, &ok).WithInput(d.Stdin).WithOutput(d.Stdout)
 	if err := form.Run(); err != nil {
 		return false, promptError(err)
 	}
@@ -42,21 +37,51 @@ func pickContainer(d Deps, cands []docker.Container) (docker.Container, error) {
 	if !isTTY(d) {
 		return docker.Container{}, usageErrorf("nombre ambiguo, coincide con: %s; usa el nombre completo", candidateNames(cands))
 	}
-	options := make([]huh.Option[int], len(cands))
-	for i, c := range cands {
-		options[i] = huh.NewOption(fmt.Sprintf("%s (%s)", containerName(c), c.Image), i)
-	}
 	var chosen int
-	form := huh.NewForm(huh.NewGroup(
-		huh.NewSelect[int]().
-			Title("Varios contenedores coinciden, elige uno").
-			Options(options...).
-			Value(&chosen),
-	)).WithInput(d.Stdin).WithOutput(d.Stdout)
+	form := pickerForm(cands, &chosen).WithInput(d.Stdin).WithOutput(d.Stdout)
 	if err := form.Run(); err != nil {
 		return docker.Container{}, promptError(err)
 	}
 	return cands[chosen], nil
+}
+
+// confirmForm builds the yes/no form of confirm, bound to ok.
+//
+// huh's help line is English ("toggle • submit • y Yes") and its texts can't
+// be translated (the confirm rewrites them on every render), so it is hidden
+// and the description explains the keys in Spanish instead.
+func confirmForm(question string, ok *bool) *huh.Form {
+	return huh.NewForm(huh.NewGroup(
+		huh.NewConfirm().
+			Title(question).
+			Description("Responde s/n, o elige con ←/→ y pulsa enter").
+			Affirmative("Sí").
+			Negative("No").
+			Value(ok),
+	)).WithShowHelp(false).WithKeyMap(promptKeyMap())
+}
+
+// promptKeyMap is huh's default keymap where "s" (sí) also answers yes.
+func promptKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	km.Confirm.Accept = key.NewBinding(key.WithKeys("s", "S", "y", "Y"))
+	return km
+}
+
+// pickerForm builds the form of pickContainer; chosen receives the index
+// of the chosen candidate.
+func pickerForm(cands []docker.Container, chosen *int) *huh.Form {
+	options := make([]huh.Option[int], len(cands))
+	for i, c := range cands {
+		options[i] = huh.NewOption(fmt.Sprintf("%s (%s)", containerName(c), c.Image), i)
+	}
+	return huh.NewForm(huh.NewGroup(
+		huh.NewSelect[int]().
+			Title("Varios contenedores coinciden, elige uno").
+			Description("Muévete con ↑/↓, escribe / para filtrar y pulsa enter para elegir").
+			Options(options...).
+			Value(chosen),
+	)).WithShowHelp(false) // English help, see confirmForm
 }
 
 // promptError maps huh's "user aborted" (Ctrl+C) to our interrupted error.
