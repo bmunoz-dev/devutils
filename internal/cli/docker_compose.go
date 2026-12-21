@@ -209,7 +209,10 @@ func newComposeActionCmd(deps Deps, action docker.ComposeAction, short string) *
 				return err
 			}
 			e.remember(comp, ps)
-			e.info("✓ %s «%s»", composeDone[action], p.Name)
+			// Logs are their own result: a "✓" line after them adds nothing.
+			if done, ok := composeDone[action]; ok {
+				e.info("✓ %s «%s»", done, p.Name)
+			}
 			return nil
 		},
 	}
@@ -222,13 +225,13 @@ func newComposeActionCmd(deps Deps, action docker.ComposeAction, short string) *
 	return cmd
 }
 
-// composeDone is the past participle shown in the ✓ line.
+// composeDone is the past participle shown in the ✓ line. logs has none:
+// the logs themselves are the output.
 var composeDone = map[docker.ComposeAction]string{
 	docker.ActionUp:      "levantado",
 	docker.ActionDown:    "eliminado",
 	docker.ActionRestart: "reiniciado",
 	docker.ActionBuild:   "construido",
-	docker.ActionLogs:    "logs mostrados de",
 }
 
 // containerList names a project's containers for the confirmation text.

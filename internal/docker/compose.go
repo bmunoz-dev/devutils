@@ -2,7 +2,10 @@ package docker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"os/exec"
 )
 
 // ComposeAction is an operation on a Compose project.
@@ -57,12 +60,26 @@ type Compose struct {
 }
 
 // Run executes the action in the project's working directory. It returns
-// ErrNoDockerCLI if the docker CLI is not installed.
+// ErrNoDockerCLI if the docker CLI is not installed, ctx.Err() if ctx was
+// canceled while Compose ran (Ctrl+C), and a Spanish "terminó con código N"
+// error if Compose itself failed.
 func (c Compose) Run(ctx context.Context, p Project, action ComposeAction, opts ComposeOpts, stdout, stderr io.Writer) error {
 	if err := c.Runner.LookPath(); err != nil {
 		return ErrNoDockerCLI
 	}
-	return c.Runner.Run(ctx, p.WorkingDir, ComposeArgs(p, action, opts), stdout, stderr)
+	err := c.Runner.Run(ctx, p.WorkingDir, ComposeArgs(p, action, opts), stdout, stderr)
+	// The cancellation is checked first: when Ctrl+C stops `logs -f`, the
+	// process ends with "signal: killed" (or even 0, if Compose caught the
+	// signal itself), and that is an interruption, not a failure or success.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		// Compose already printed the reason on stderr; just add the code.
+		return fmt.Errorf("docker compose %s terminó con código %d", action, exitErr.ExitCode())
+	}
+	return err
 }
 
 // Remember merges ps into the registry: projects are deduplicated by name and

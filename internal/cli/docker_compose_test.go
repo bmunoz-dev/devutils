@@ -159,3 +159,14 @@ func TestComposeAdd_Registers(t *testing.T) {
 		t.Errorf("registry = %+v, err = %v", saved, err)
 	}
 }
+
+// The logs are the output of `compose logs`: no "✓" line after them.
+func TestComposeLogs_NoDoneLine(t *testing.T) {
+	h := composeHarness(t)
+	if err := h.run("docker", "compose", "logs", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(h.errBuf.String(), "✓") {
+		t.Errorf("stderr = %q, want no ✓ line", h.errBuf)
+	}
+}

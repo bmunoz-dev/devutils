@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -16,12 +17,13 @@ type composeRunner struct {
 	dir     string
 	args    []string
 	lookErr error
+	runErr  error // returned by Run
 	called  bool
 }
 
 func (f *composeRunner) Run(_ context.Context, dir string, args []string, _, _ io.Writer) error {
 	f.called, f.dir, f.args = true, dir, args
-	return nil
+	return f.runErr
 }
 func (f *composeRunner) LookPath() error                                 { return f.lookErr }
 func (f *composeRunner) RunRaw(context.Context, string, ...string) error { return nil }
@@ -88,6 +90,44 @@ func TestComposeRun_NoDockerCLI(t *testing.T) {
 	}
 	if r.called {
 		t.Error("Run must not be called when the CLI is missing")
+	}
+}
+
+// exitError returns a real *exec.ExitError with the given code by running a
+// tiny shell; os/exec gives no other way to build one.
+func exitError(t *testing.T, code int) error {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs sh")
+	}
+	err := exec.Command("sh", "-c", fmt.Sprintf("exit %d", code)).Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("sh exit %d: err = %v, want *exec.ExitError", code, err)
+	}
+	return err
+}
+
+func TestComposeRun_ExitCodeInSpanish(t *testing.T) {
+	r := &composeRunner{runErr: exitError(t, 3)}
+	err := Compose{Runner: r}.Run(context.Background(), odoo, ActionBuild, ComposeOpts{}, io.Discard, io.Discard)
+	if err == nil || err.Error() != "docker compose build terminó con código 3" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Ctrl+C cancels the context: whatever the process returned (killed, or 0
+// because Compose handled SIGINT itself), Run reports the cancellation so
+// the CLI exits with 130.
+func TestComposeRun_CanceledWins(t *testing.T) {
+	for _, runErr := range []error{nil, errors.New("signal: killed")} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := &composeRunner{runErr: runErr}
+		err := Compose{Runner: r}.Run(ctx, odoo, ActionLogs, ComposeOpts{Follow: true}, io.Discard, io.Discard)
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("runErr %v: err = %v, want context.Canceled", runErr, err)
+		}
 	}
 }
 
