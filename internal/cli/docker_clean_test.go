@@ -80,6 +80,21 @@ func TestClean_Yes(t *testing.T) {
 	}
 }
 
+// Review focus 4 at the CLI level: --volumes removes anonymous volumes only;
+// the named pgdata (where a database lives) is never touched.
+func TestClean_VolumesKeepsNamed(t *testing.T) {
+	h := cleanHarness(t)
+	anon := strings.Repeat("ab", 32) // 64 hex characters: an anonymous volume
+	h.svc.Volumes = append(h.svc.Volumes, docker.Volume{Name: anon, Anonymous: true, Size: 1 << 20})
+	if err := h.run("docker", "clean", "--yes", "--volumes"); err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Join(h.svc.CallLog(), "|")
+	if strings.Contains(calls, "RemoveVolume pgdata") || !strings.Contains(calls, "RemoveVolume "+anon) {
+		t.Errorf("calls = %s", calls)
+	}
+}
+
 func TestClean_NamedVolumesSecondConfirmNoTTY(t *testing.T) {
 	h := cleanHarness(t)
 	if err := h.run("docker", "clean", "--yes", "--named-volumes"); err != nil {
