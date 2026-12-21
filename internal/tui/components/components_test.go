@@ -147,3 +147,30 @@ func TestWaitScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpBar_WidthSweep(t *testing.T) {
+	th := tui.NewTheme("default", false)
+	sets := [][]KeyHint{
+		{{"cc", "dddddddddd"}, {"ee", "ffffffffff"}, {"gg", "hhhhhhhhhh"}, {"ii", "jjjjjjjjjj"}},
+		{{"a", "b"}, {"c", "d"}, {"e", "f"}, {"g", "h"}, {"i", "j"}, {"k", "l"}},
+		{{"l", "logs"}, {"r", "reiniciar"}, {"s", "detener"}, {"d", "eliminar"}, {"q", "salir"}},
+		{{"x", "una etiqueta larguísima que no cabe"}, {"y", "otra"}},
+	}
+	for si, hints := range sets {
+		for width := 1; width <= 40; width++ {
+			out := ansi.Strip(HelpBar(hints, width, th))
+			lines := strings.Split(out, "\n")
+			if len(lines) > 2 {
+				t.Errorf("set %d width %d: %d lines", si, width, len(lines))
+			}
+			for _, l := range lines {
+				if w := lipgloss.Width(l); w > width {
+					t.Errorf("set %d width %d: line %q is %d cells", si, width, l, w)
+				}
+			}
+			if strings.Contains(out, "……") {
+				t.Errorf("set %d width %d: double ellipsis %q", si, width, out)
+			}
+		}
+	}
+}
