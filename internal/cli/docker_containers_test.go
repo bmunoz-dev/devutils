@@ -228,24 +228,30 @@ func TestShell_RequiresTTY(t *testing.T) {
 	}
 }
 
-func TestShell_FallsBackToSh(t *testing.T) {
+func TestShell_SingleExecAutoShell(t *testing.T) {
 	h := newHarness(t)
 	h.deps.IsTTY = func() bool { return true }
-	h.runner.commandFn = func(args []string) *exec.Cmd {
-		if args[len(args)-1] == "bash" {
-			return exec.Command("sh", "-c", "exit 127")
-		}
-		return exec.Command("true")
-	}
+	// Even if the session ends with 127 (mistyped command), nothing is retried.
+	h.runner.commandFn = func([]string) *exec.Cmd { return exec.Command("sh", "-c", "exit 127") }
 	if err := h.run("docker", "shell", "api"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.runner.commands) != 2 {
-		t.Fatalf("commands = %v", h.runner.commands)
+	if len(h.runner.commands) != 1 {
+		t.Fatalf("commands = %v, want exactly one exec", h.runner.commands)
 	}
-	want := "exec -it aaa111 sh"
-	if got := strings.Join(h.runner.commands[1], " "); got != want {
-		t.Errorf("second command = %q, want %q", got, want)
+	if got, want := h.runner.commands[0], docker.ShellExecArgs("aaa111", ""); strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("argv = %v, want %v", got, want)
+	}
+}
+
+func TestShell_CmdFlag(t *testing.T) {
+	h := newHarness(t)
+	h.deps.IsTTY = func() bool { return true }
+	if err := h.run("docker", "shell", "api", "--cmd", "zsh"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(h.runner.commands[0], " "); got != "exec -it aaa111 zsh" {
+		t.Errorf("argv = %q", got)
 	}
 }
 

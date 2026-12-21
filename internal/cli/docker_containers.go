@@ -360,34 +360,20 @@ func newShellCmd(deps Deps) *cobra.Command {
 			return e.execShell(ctx, cs[0], shellCmd)
 		},
 	}
-	cmd.Flags().StringVar(&shellCmd, "cmd", "", "shell a ejecutar (por defecto bash y, si no existe, sh)")
+	cmd.Flags().StringVar(&shellCmd, "cmd", "", "nombre de un único ejecutable de shell (por defecto bash si existe, si no sh)")
 	return cmd
 }
 
-// execShell runs `docker exec -it <id> <shell>` attached to our terminal.
-// With no shell configured it tries bash first and falls back to sh when
-// docker reports "cannot execute" or "not found" (exit 126/127).
-// Any other exit status is the user's own shell ending, so it is not an error.
+// execShell runs `docker exec -it` attached to our terminal. A single exec
+// is used (see docker.ShellExecArgs); the shell's own exit status is the end
+// of the user's session, not an error of ours.
 func (e *dockerEnv) execShell(ctx context.Context, c docker.Container, shell string) error {
-	candidates := []string{shell}
-	if shell == "" {
-		candidates = []string{"bash", "sh"}
+	cmd := e.runner.Command(ctx, "", docker.ShellExecArgs(c.ID, shell)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = e.deps.Stdin, e.deps.Stdout, e.deps.Stderr
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return nil
 	}
-	for i, sh := range candidates {
-		cmd := e.runner.Command(ctx, "", "exec", "-it", c.ID, sh)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = e.deps.Stdin, e.deps.Stdout, e.deps.Stderr
-		err := cmd.Run()
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			return err // nil, or the process could not be started at all
-		}
-		code := exitErr.ExitCode()
-		if code != 126 && code != 127 {
-			return nil
-		}
-		if i == len(candidates)-1 {
-			return fmt.Errorf("no se encontró la shell «%s» en %s", sh, containerName(c))
-		}
-	}
-	return nil
+	return err
 }
