@@ -36,6 +36,7 @@ func main() {
 		Stdin:   os.Stdin,
 		Env:     os.Getenv,
 		Version: version,
+		Program: cli.ProgramName(os.Args[0]),
 		// The real engine client, over the official Moby SDK.
 		NewService: func(ep docker.Endpoint) (docker.Service, error) { return docker.NewEngine(ep) },
 		NewRunner:  docker.NewExecRunner,

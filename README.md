@@ -10,6 +10,7 @@ Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las u
 - [Primeros pasos](#primeros-pasos)
 - [Conceptos comunes](#conceptos-comunes): cómo indicar contenedores y proyectos, opciones globales, confirmaciones y salida
 - [Comandos](#comandos): uso de cada comando, con ejemplos
+- [Atajos: `dvu`](#atajos-dvu): la forma corta de cada comando
 - [El panel interactivo](#el-panel-interactivo)
 - [Docker Desktop y motor nativo](#docker-desktop-y-motor-nativo)
 - [Configuración](#configuración)
@@ -33,26 +34,24 @@ Así compilado solo se puede ejecutar como `./devutils` desde la carpeta del pro
 
 ### Instalar para usarlo desde cualquier carpeta
 
-Cualquiera de estas dos opciones deja el comando `devutils` disponible en toda la terminal:
-
 ```sh
-go install ./cmd/devutils     # lo instala en ~/go/bin (o en $GOBIN)
-# o bien
-make build && cp devutils ~/.local/bin/
+make install                  # compila e instala en ~/.local/bin
+make install BINDIR=~/bin     # o en otra carpeta
 ```
 
-`~/go/bin` y `~/.local/bin` tienen que estar en el `PATH`; en Ubuntu, `~/.local/bin` lo está si la carpeta existe al iniciar sesión. Para comprobarlo:
+Deja disponibles dos nombres para el mismo programa: `devutils` y su forma corta `dvu` (un enlace a `devutils`; ver [Atajos](#atajos-dvu)). La carpeta tiene que estar en el `PATH`; en Ubuntu, `~/.local/bin` lo está si existe al iniciar sesión. Para comprobarlo:
 
 ```sh
 devutils version
 ```
 
-La copia instalada no se actualiza sola: después de cambiar el código hay que repetir `go install ./cmd/devutils` (o `make build` y el `cp`). `devutils version` muestra el commit con el que se compiló.
+La copia instalada no se actualiza sola: después de cambiar el código hay que repetir `make install`. `devutils version` muestra el commit con el que se compiló.
 
 Cuando el módulo esté publicado en GitHub también se podrá instalar sin clonar el repositorio:
 
 ```sh
 go install github.com/bmunoz-dev/devutils/cmd/devutils@latest
+ln -s devutils ~/go/bin/dvu     # go install no crea el nombre corto
 ```
 
 ### Windows
@@ -60,21 +59,28 @@ go install github.com/bmunoz-dev/devutils/cmd/devutils@latest
 Desde Linux (o desde cualquier sistema) no hace falta nada más que Go:
 
 ```sh
-make build-windows   # genera dist/devutils.exe
+make build-windows   # genera dist/devutils.exe y dist/dvu.exe
 ```
 
-El binario no usa cgo, así que es un único `.exe`. Cópialo a una carpeta incluida en el `PATH` de Windows (por ejemplo `%USERPROFILE%\bin`, añadida desde «Editar las variables de entorno») y úsalo desde PowerShell o Windows Terminal como `devutils`, o sin instalar como `.\devutils.exe`.
+El binario no usa cgo, así que cada `.exe` funciona solo; `dvu.exe` es una copia de `devutils.exe` con el nombre corto. Cópialos a una carpeta incluida en el `PATH` de Windows (por ejemplo `%USERPROFILE%\bin`, añadida desde «Editar las variables de entorno») y úsalo desde PowerShell o Windows Terminal como `devutils`, o sin instalar como `.\devutils.exe`.
 
 ### Autocompletado
 
-devutils genera el script de autocompletado de su shell. En bash:
+En bash no hay que hacer nada más: `make install` deja también los scripts de `devutils` y `dvu` en `~/.local/share/bash-completion/completions`. Basta con abrir una terminal nueva (necesita el paquete `bash-completion`, que Ubuntu trae instalado). Para otras shells, ver [`devutils completion`](#devutils-completion).
 
-```sh
-mkdir -p ~/.local/share/bash-completion/completions
-devutils completion bash > ~/.local/share/bash-completion/completions/devutils
-```
+Con `<tab>` se completan los comandos, las opciones y también los nombres reales:
 
-Abre una terminal nueva y `devutils doc<tab>` completará `docker`. Ver [`devutils completion`](#devutils-completion) para zsh, fish y PowerShell.
+| Al escribir | `<tab>` sugiere |
+| --- | --- |
+| `dvu dlog`, `drestart`, `drm` | Todos los contenedores |
+| `dvu dsh`, `dstop`, `dstat` | Los que están en ejecución |
+| `dvu dstart` | Los detenidos |
+| `dvu dimg rm` | Las imágenes locales |
+| `dvu dcomp up`, `down`, `logs`… | Los proyectos de Compose conocidos |
+| `dvu dup` | Los proyectos conocidos y, si ninguno coincide, carpetas |
+| `dvu dcomp add` | Carpetas |
+
+Los comandos completos (`devutils docker logs`…) completan lo mismo. Pulsar `<tab>` nunca arranca el motor: si está apagado no sugiere contenedores ni imágenes, solo los proyectos registrados.
 
 ## Primeros pasos
 
@@ -133,7 +139,7 @@ Si el motor de Docker no responde, los comandos que lo necesitan intentan arranc
 
 ## Comandos
 
-Todos los comandos de Docker cuelgan de `devutils docker`.
+Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#atajos-dvu).
 
 | Comando | Para qué sirve |
 | --- | --- |
@@ -150,6 +156,7 @@ Todos los comandos de Docker cuelgan de `devutils docker`.
 | [`devutils docker images`](#devutils-docker-images) | Lista imágenes |
 | [`devutils docker images pull`](#devutils-docker-images-pull) | Descarga una imagen |
 | [`devutils docker images rm`](#devutils-docker-images-rm) | Elimina imágenes |
+| [`devutils docker up`](#devutils-docker-up) | Levanta el proyecto de la carpeta actual |
 | [`devutils docker compose ls`](#devutils-docker-compose-ls) | Proyectos de Compose |
 | [`devutils docker compose add`](#devutils-docker-compose-add) | Registra un proyecto |
 | [`devutils docker compose up`](#devutils-docker-compose-up) | Levanta un proyecto |
@@ -179,7 +186,7 @@ devutils version
 
 ### `devutils completion`
 
-Genera el script de autocompletado para `bash`, `zsh`, `fish` o `powershell` y lo escribe en stdout.
+Genera el script de autocompletado para `bash`, `zsh`, `fish` o `powershell` y lo escribe en stdout. Cada nombre necesita el suyo: para `dvu`, genera el script con `dvu completion …` y guárdalo con ese nombre.
 
 ```sh
 devutils completion bash > ~/.local/share/bash-completion/completions/devutils
@@ -326,12 +333,32 @@ devutils docker images rm redis:7.2
 devutils docker images rm postgres:15-alpine postgres:17-alpine --yes
 ```
 
+### `devutils docker up`
+
+Levanta en segundo plano el proyecto de Compose de la carpeta actual, o el que se indique, y lo registra. Es la forma directa de [`compose up`](#devutils-docker-compose-up): no hace falta registrar antes la carpeta.
+
+```sh
+devutils docker up [proyecto|carpeta] [opciones]
+```
+
+| Opción | Efecto |
+| --- | --- |
+| `--build` | Reconstruye las imágenes antes de levantar |
+
+```sh
+cd ~/personal/portfolio-api && devutils docker up
+devutils docker up portfolio-api --build     # un proyecto conocido, desde cualquier carpeta
+devutils docker up ~/personal/portfolio-api  # una carpeta
+```
+
+El argumento se interpreta en este orden: nombre exacto de un proyecto conocido, carpeta y comienzo del nombre de un proyecto. Para forzar la carpeta, escribe `./nombre`. Si la carpeta ya se usa con otro nombre de proyecto, lo conserva; y si su nombre lo tienen los contenedores de otra carpeta, se detiene con código 2 para no reemplazarlos.
+
 ### `devutils docker compose ls`
 
 Lista los proyectos de Compose conocidos con su estado (`en ejecución`, `en ejecución parcial`, `detenido` o `bajado`), cuántos contenedores tienen y su carpeta. Un proyecto es conocido si:
 
 - tiene contenedores creados por Compose (aunque estén detenidos);
-- se registró con [`compose add`](#devutils-docker-compose-add);
+- se levantó con [`up`](#devutils-docker-up) o se registró con [`compose add`](#devutils-docker-compose-add);
 - está en `[compose.projects]` de la [configuración](#configuración).
 
 ```sh
@@ -447,6 +474,39 @@ Detiene Docker Desktop (`docker desktop stop`). Con el motor nativo indica el co
 ```sh
 devutils docker engine stop
 ```
+
+## Atajos: `dvu`
+
+`dvu` es el mismo programa que `devutils` con un nombre más corto, y cada comando de Docker tiene un atajo de una sola palabra que empieza por `d`. El prefijo indica la utilidad, para que las futuras no choquen entre sí. El nombre no es `du` porque ese comando ya existe en Linux (mide el uso de disco).
+
+| Atajo | Comando completo |
+| --- | --- |
+| `dvu dps` | `devutils docker ps` |
+| `dvu dlog` | `devutils docker logs` |
+| `dvu dstart` | `devutils docker start` |
+| `dvu dstop` | `devutils docker stop` |
+| `dvu drestart` | `devutils docker restart` |
+| `dvu drm` | `devutils docker rm` |
+| `dvu dstat` | `devutils docker stats` |
+| `dvu dsh` | `devutils docker shell` |
+| `dvu dimg` | `devutils docker images` (también `dimg pull` y `dimg rm`) |
+| `dvu dup` | `devutils docker up` |
+| `dvu dcomp` | `devutils docker compose` (`dcomp ls`, `dcomp up`…) |
+| `dvu dclean` | `devutils docker clean` |
+| `dvu dstatus` | `devutils docker engine status` |
+| `dvu deng` | `devutils docker engine` (`deng start`, `deng stop`) |
+
+Un atajo acepta las mismas opciones y argumentos que su comando completo y pide las mismas confirmaciones. Los dos nombres valen para todo: `devutils dps` y `dvu docker ps` también funcionan, y `dvu` solo abre el menú.
+
+```sh
+dvu dps -a
+dvu dlog api -f --tail 50
+dvu dup                  # levanta el proyecto de la carpeta actual
+dvu dclean --dry-run
+dvu dstatus              # ¿está corriendo el motor?
+```
+
+`dstat` es el consumo de los contenedores (`docker stats`); el estado del motor es `dstatus` (también vale `deng status`).
 
 ## El panel interactivo
 
@@ -584,7 +644,8 @@ Los proyectos añadidos con `compose add` se guardan aparte, en `os.UserCacheDir
 
 ```sh
 make build              # ./devutils
-make build-windows      # dist/devutils.exe
+make install            # devutils, dvu y su autocompletado de bash, en ~/.local
+make build-windows      # dist/devutils.exe y dist/dvu.exe
 make test               # pruebas unitarias (usan dobles, no necesitan Docker)
 make test-integration   # pruebas contra un motor real: necesitan Docker corriendo
 make lint               # go vet y staticcheck

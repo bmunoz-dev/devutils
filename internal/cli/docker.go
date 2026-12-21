@@ -44,6 +44,7 @@ func newDockerCmd(deps Deps) *cobra.Command {
 		newStatsCmd(deps),
 		newShellCmd(deps),
 		newImagesCmd(deps),
+		newUpCmd(deps),
 		newComposeCmd(deps),
 		newCleanCmd(deps),
 		newEngineCmd(deps),

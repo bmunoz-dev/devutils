@@ -10,7 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 make build              # ./devutils, con la versión tomada de git
-make build-windows      # dist/devutils.exe
+make install            # devutils y el enlace dvu, en ~/.local/bin
+make build-windows      # dist/devutils.exe y dist/dvu.exe
 make test               # pruebas unitarias, sin Docker
 make test-integration   # necesita un motor de Docker corriendo; descarga alpine
 make lint               # go vet (también con el tag integration) y staticcheck
@@ -26,7 +27,9 @@ Capas: `cmd/devutils` (solo conecta dependencias reales y convierte el error en 
 - **`docker.Service` es la frontera con el motor.** CLI y TUI dependen de esa interfaz, nunca del SDK de Moby, que solo se importa en `engine.go` y `engine_convert.go`. Al añadir un método hay que implementarlo en `Engine` y en `dockertest.Fake`.
 - **Dos vías hacia Docker.** El SDK cubre contenedores, stats, logs, imágenes y prune. Compose, la shell interactiva y el arranque de Docker Desktop lanzan procesos a través de `docker.Runner`. `ResolveEndpoint` elige el motor (`DOCKER_HOST` → contexto activo → socket por defecto) y ese mismo `Endpoint` alimenta ambas vías; no crear clientes ni procesos que se lo salten.
 - **`cli.Deps` inyecta todo lo externo** (streams, entorno, TTY, rutas, `GOOS`, tiempos de espera). Las pruebas de comandos usan `newHarness` (`docker_test_helpers_test.go`), que lo rellena con dobles; un comando no debe leer `os.*` directamente.
+- **Atajos (`internal/cli/shortcuts.go`).** `dvu` es el mismo binario con otro nombre (`ProgramName` mira `argv[0]`). Cada subcomando de `docker` tiene un atajo en la raíz con el prefijo `d` (`dps`, `dlog`…), creado con el mismo constructor; al añadir un subcomando hay que darle el suyo. Otras utilidades usarán su propia letra.
 - **`dockerEnv` (`internal/cli/docker.go`) es el contexto de cada comando.** `connect()` carga la config y crea `Service` y `Runner` sin comprobar el motor; `ready()` además lo arranca si está permitido. `resolveOne`/`resolveAll` traducen nombres parciales a contenedores antes de tocar nada.
+- **Autocompletado (`internal/cli/complete.go`).** Los argumentos se sugieren con `ValidArgsFunction` en el constructor de cada comando, así que el atajo lo hereda. Nunca arranca el motor ni muestra errores.
 - **Panel (`internal/tui/dockerui`).** `Panel` es el modelo raíz, un puntero que `Update` modifica en el sitio. Todo trabajo con el motor va en un `tea.Cmd` y vuelve como mensaje de `msgs.go`; el estado solo se toca desde `Update`. Los mensajes con campo `gen` permiten ignorar respuestas tardías de una petición o un stream ya reemplazado: mantener ese patrón al añadir cargas asíncronas. `App` envuelve al panel con una pantalla de espera solo si el motor está apagado al abrir.
 - **Proyectos de Compose (`projects.go`).** `DiscoverProjects` combina las etiquetas de los contenedores, el registro `projects.json` en la caché del usuario y la config, en ese orden de prioridad; así un proyecto bajado sigue visible. Siempre se ejecuta `docker compose -p <nombre>`, por lo que un nombre mal calculado crearía un proyecto paralelo con volúmenes vacíos: `composeProjectName` replica las reglas de Compose.
 - **Limpieza (`clean.go`).** Primero se construye un `CleanPlan` que solo lee, se muestra y se confirma. El valor por defecto es conservador; los volúmenes con nombre exigen elección explícita.

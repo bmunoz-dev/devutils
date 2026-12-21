@@ -84,9 +84,10 @@ func newLogsCmd(deps Deps) *cobra.Command {
 	var opts docker.LogOptions
 	var grep string
 	cmd := &cobra.Command{
-		Use:   "logs <contenedor>",
-		Short: "Muestra los logs de un contenedor",
-		Args:  needArgs(1, 1),
+		Use:               "logs <contenedor>",
+		ValidArgsFunction: completeContainers(deps, 1, anyContainer),
+		Short:             "Muestra los logs de un contenedor",
+		Args:              needArgs(1, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
@@ -138,24 +139,26 @@ func copyLines(w io.Writer, r io.Reader, grep string) error {
 // lifecycleAction describes one of the simple container verbs.
 type lifecycleAction struct {
 	use, short string
-	done       string // past participle for the ✓ line
+	done       string                      // past participle for the ✓ line
+	suggest    func(docker.Container) bool // which containers <tab> offers
 	call       func(ctx context.Context, svc docker.Service, id string) error
 }
 
 var (
-	lifecycleStart = lifecycleAction{"start", "Inicia contenedores", "iniciado",
+	lifecycleStart = lifecycleAction{"start", "Inicia contenedores", "iniciado", stoppedContainer,
 		func(ctx context.Context, s docker.Service, id string) error { return s.StartContainer(ctx, id) }}
-	lifecycleStop = lifecycleAction{"stop", "Detiene contenedores", "detenido",
+	lifecycleStop = lifecycleAction{"stop", "Detiene contenedores", "detenido", runningContainer,
 		func(ctx context.Context, s docker.Service, id string) error { return s.StopContainer(ctx, id) }}
-	lifecycleRestart = lifecycleAction{"restart", "Reinicia contenedores", "reiniciado",
+	lifecycleRestart = lifecycleAction{"restart", "Reinicia contenedores", "reiniciado", anyContainer,
 		func(ctx context.Context, s docker.Service, id string) error { return s.RestartContainer(ctx, id) }}
 )
 
 func newLifecycleCmd(deps Deps, a lifecycleAction) *cobra.Command {
 	return &cobra.Command{
-		Use:   a.use + " <contenedor>...",
-		Short: a.short,
-		Args:  needArgs(1, -1),
+		Use:               a.use + " <contenedor>...",
+		ValidArgsFunction: completeContainers(deps, -1, a.suggest),
+		Short:             a.short,
+		Args:              needArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
@@ -192,9 +195,10 @@ func applyEach(e *dockerEnv, cs []docker.Container, done string, fn func(docker.
 func newRmCmd(deps Deps) *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
-		Use:   "rm <contenedor>...",
-		Short: "Elimina contenedores (pide confirmación)",
-		Args:  needArgs(1, -1),
+		Use:               "rm <contenedor>...",
+		ValidArgsFunction: completeContainers(deps, -1, anyContainer),
+		Short:             "Elimina contenedores (pide confirmación)",
+		Args:              needArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
@@ -242,8 +246,9 @@ type statsRow struct {
 
 func newStatsCmd(deps Deps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "stats [contenedor]...",
-		Short: "Muestra el uso de recursos de contenedores en ejecución",
+		Use:               "stats [contenedor]...",
+		ValidArgsFunction: completeContainers(deps, -1, runningContainer),
+		Short:             "Muestra el uso de recursos de contenedores en ejecución",
 		Long: "Muestra el uso de recursos de contenedores en ejecución.\n\n" +
 			"Los contenedores que no están en ejecución se omiten. Si alguna lectura falla, " +
 			"se muestran las demás y el comando termina con código 1.",
@@ -358,9 +363,10 @@ func memText(s docker.StatsSample) string {
 func newShellCmd(deps Deps) *cobra.Command {
 	var shellCmd string
 	cmd := &cobra.Command{
-		Use:   "shell <contenedor>",
-		Short: "Abre una shell interactiva dentro de un contenedor",
-		Args:  needArgs(1, 1),
+		Use:               "shell <contenedor>",
+		ValidArgsFunction: completeContainers(deps, 1, runningContainer),
+		Short:             "Abre una shell interactiva dentro de un contenedor",
+		Args:              needArgs(1, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)

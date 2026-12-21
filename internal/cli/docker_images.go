@@ -91,9 +91,10 @@ func shortImageID(id string) string {
 func newImagesRmCmd(deps Deps) *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
-		Use:   "rm <imagen>...",
-		Short: "Elimina imágenes (pide confirmación)",
-		Args:  needArgs(1, -1),
+		Use:               "rm <imagen>...",
+		ValidArgsFunction: completeImages(deps),
+		Short:             "Elimina imágenes (pide confirmación)",
+		Args:              needArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)

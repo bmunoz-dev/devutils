@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -126,7 +127,7 @@ func newComposeLsCmd(deps Deps) *cobra.Command {
 				return e.printer.JSON(normalizeProjects(ps))
 			}
 			if len(ps) == 0 {
-				e.info("No hay proyectos de Compose. Registra uno con «devutils docker compose add <carpeta>».")
+				e.info("No hay proyectos de Compose. Levanta uno desde su carpeta con «devutils docker up» o regístralo con «devutils docker compose add <carpeta>».")
 				return nil
 			}
 			rows := make([][]string, len(ps))
@@ -160,9 +161,10 @@ func normalizeProjects(ps []docker.Project) []docker.Project {
 func newComposeActionCmd(deps Deps, action docker.ComposeAction, short string) *cobra.Command {
 	var opts docker.ComposeOpts
 	cmd := &cobra.Command{
-		Use:   string(action) + " <proyecto>",
-		Short: short,
-		Args:  needArgs(1, 1),
+		Use:               string(action) + " <proyecto>",
+		ValidArgsFunction: completeProjects(deps),
+		Short:             short,
+		Args:              needArgs(1, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
@@ -194,16 +196,7 @@ func newComposeActionCmd(deps Deps, action docker.ComposeAction, short string) *
 					return nil
 				}
 			}
-			// Compose prints its own progress on stderr, so stdout stays for data (logs).
-			if err := comp.Run(ctx, p, action, opts, deps.Stdout, deps.Stderr); err != nil {
-				return err
-			}
-			e.remember(comp, ps)
-			// Logs are their own result: a "✓" line after them adds nothing.
-			if done, ok := composeDone[action]; ok {
-				e.info("✓ %s «%s»", done, p.Name)
-			}
-			return nil
+			return e.runCompose(ctx, comp, ps, p, action, opts)
 		},
 	}
 	switch action {
@@ -213,6 +206,22 @@ func newComposeActionCmd(deps Deps, action docker.ComposeAction, short string) *
 		cmd.Flags().BoolVarP(&opts.Follow, "follow", "f", false, "sigue los logs en vivo")
 	}
 	return cmd
+}
+
+// runCompose runs an action on p and, if it works, remembers p along with the
+// other known projects ps. `docker up` and `docker compose ...` share it.
+func (e *dockerEnv) runCompose(ctx context.Context, comp docker.Compose, ps []docker.Project, p docker.Project, action docker.ComposeAction, opts docker.ComposeOpts) error {
+	// Compose prints its own progress on stderr, so stdout stays for data (logs).
+	if err := comp.Run(ctx, p, action, opts, e.deps.Stdout, e.deps.Stderr); err != nil {
+		return err
+	}
+	// p goes last because the newer value wins.
+	e.remember(comp, append(slices.Clone(ps), p))
+	// Logs are their own result: a "✓" line after them adds nothing.
+	if done, ok := composeDone[action]; ok {
+		e.info("✓ %s «%s»", done, p.Name)
+	}
+	return nil
 }
 
 // composeDone is the past participle shown in the ✓ line. logs has none:
@@ -239,9 +248,10 @@ func containerList(cs []docker.Container) string {
 
 func newComposeAddCmd(deps Deps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "add <carpeta>",
-		Short: "Registra la carpeta de un proyecto de Compose",
-		Args:  needArgs(1, 1),
+		Use:               "add <carpeta>",
+		ValidArgsFunction: completeFolders,
+		Short:             "Registra la carpeta de un proyecto de Compose",
+		Args:              needArgs(1, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			e := newDockerEnv(deps, cmd)
 			// No engine needed: this only reads the folder and writes the registry.

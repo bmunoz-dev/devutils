@@ -13,13 +13,29 @@ LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 GOVERSION := $(shell go env GOVERSION)
 STATICCHECK := GOTOOLCHAIN=$(GOVERSION) go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: build build-windows test test-integration lint clean
+# Where `make install` puts the commands; it must be in the PATH.
+BINDIR ?= $(HOME)/.local/bin
+# Where bash-completion looks for the scripts of the user's own commands.
+COMPLETIONDIR ?= $(HOME)/.local/share/bash-completion/completions
+
+.PHONY: build install build-windows test test-integration lint clean
 
 build:
 	go build $(LDFLAGS) -o devutils ./cmd/devutils
 
+# dvu is a link to the same binary, which looks at the name it was called by.
+install: build
+	mkdir -p "$(BINDIR)"
+	install -m 755 devutils "$(BINDIR)/devutils"
+	ln -sf devutils "$(BINDIR)/dvu"
+	mkdir -p "$(COMPLETIONDIR)"
+	"$(BINDIR)/devutils" completion bash > "$(COMPLETIONDIR)/devutils"
+	"$(BINDIR)/dvu" completion bash > "$(COMPLETIONDIR)/dvu"
+
+# Links need special permissions on Windows, so dvu.exe is a copy there.
 build-windows:
 	GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o dist/devutils.exe ./cmd/devutils
+	cp dist/devutils.exe dist/dvu.exe
 
 test:
 	go test ./...

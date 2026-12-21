@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,6 +22,9 @@ type Deps struct {
 	Stdin          io.Reader
 	Env            func(string) string
 	Version        string
+	// Program is the name the user typed, "devutils" or "dvu" (see
+	// ProgramName); empty means "devutils". Help and completion use it.
+	Program string
 
 	// NewService connects to the engine at ep.
 	NewService func(ep docker.Endpoint) (docker.Service, error)
@@ -46,10 +50,32 @@ type Deps struct {
 	DesktopSettings []string
 }
 
+// Names the binary answers to: the full one and its short form.
+const (
+	programFull  = "devutils"
+	programShort = "dvu"
+)
+
+// ProgramName returns the name to show for the executable path argv0. dvu is
+// the same binary installed under a second name, so argv0 is the only way to
+// tell which one was typed. Any other name (a renamed copy, for example)
+// counts as "devutils".
+func ProgramName(argv0 string) string {
+	base := strings.TrimSuffix(strings.ToLower(filepath.Base(argv0)), ".exe")
+	if base == programShort {
+		return programShort
+	}
+	return programFull
+}
+
 // NewRootCmd builds the root command and its subcommands.
 func NewRootCmd(deps Deps) *cobra.Command {
+	program := deps.Program
+	if program == "" {
+		program = programFull
+	}
 	root := &cobra.Command{
-		Use:           "devutils",
+		Use:           program,
 		Short:         "Utilidades de desarrollo desde la terminal",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -68,6 +94,8 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			return cmd.Help()
 		},
 	}
+	// Without this, <tab> offers file names wherever there is nothing to suggest.
+	root.CompletionOptions.SetDefaultShellCompDirective(cobra.ShellCompDirectiveNoFileComp)
 	root.SetOut(deps.Stdout)
 	root.SetErr(deps.Stderr)
 	root.SetIn(deps.Stdin)
@@ -99,6 +127,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	pf.Bool("no-start", false, "no arranca el motor de Docker si está apagado")
 
 	root.AddCommand(newVersionCmd(deps), newCompletionCmd(), newDockerCmd(deps))
+	addDockerShortcuts(root, deps)
 	translateHelpFlags(root)
 	// Cobra adds the help command to the tree only when it executes, so
 	// translateHelpFlags(root) cannot reach it: give it its flag here.
@@ -180,8 +209,11 @@ Alias:
 Ejemplos:
 {{.Example}}{{end}}{{if .HasAvailableSubCommands}}
 
-Comandos disponibles:{{range .Commands}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
-  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+Comandos disponibles:{{range .Commands}}{{if and (not .GroupID) (or .IsAvailableCommand (eq .Name "help"))}}
+  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{range $group := .Groups}}
+
+{{.Title}}{{range $.Commands}}{{if and (eq .GroupID $group.ID) .IsAvailableCommand}}
+  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
 
 Opciones:
 {{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
