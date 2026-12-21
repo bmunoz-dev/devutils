@@ -11,6 +11,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -130,8 +131,30 @@ func TestEngine_Integration(t *testing.T) {
 		t.Errorf("detail = %+v", detail.Container)
 	}
 
+	// Stopping the container ends an open stats stream. sh as PID 1 ignores
+	// SIGTERM, so the stop takes the engine's 10 s grace period.
+	stopCtx, cancelStop := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelStop()
+	live, err := eng.StatsStream(stopCtx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := eng.StopContainer(ctx, id); err != nil {
 		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		for range live {
+		}
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("stats stream still open 5 s after the container stopped")
+	}
+	if _, err := eng.StatsOnce(ctx, id); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("StatsOnce on a stopped container: err = %v, want ErrNotRunning", err)
 	}
 	if err := eng.RemoveContainer(ctx, id, false); err != nil {
 		t.Fatal(err)

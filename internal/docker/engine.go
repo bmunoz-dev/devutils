@@ -2,12 +2,10 @@ package docker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sync"
 
-	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 )
@@ -162,51 +160,33 @@ func (e *Engine) Logs(ctx context.Context, id string, opts LogOptions) (io.ReadC
 }
 
 // StatsStream streams one sample per engine tick (about every second). The
-// channel closes when the stream ends (the container stopped or was
-// removed), on a decode error, or when ctx is done; the HTTP body is closed
-// with it. The engine's first frame has no previous CPU reading, so its CPU %
-// is the average since the container started, as in `docker stats`.
+// channel closes when the container stops or is removed, on a stream error,
+// or when ctx is done; the HTTP body is closed with it (see streamStats).
+// The engine's first frame has no previous CPU reading, so its CPU % is the
+// average since the container started, as in `docker stats`.
 func (e *Engine) StatsStream(ctx context.Context, id string) (<-chan StatsSample, error) {
 	res, err := e.cli.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: true})
 	if err != nil {
 		return nil, engineErr(err, "no se pudieron leer las métricas de «%s»", shortID(id))
 	}
 	ch := make(chan StatsSample)
-	go func() {
-		defer close(ch)
-		defer res.Body.Close()
-		dec := json.NewDecoder(res.Body)
-		for {
-			var s container.StatsResponse
-			if err := dec.Decode(&s); err != nil {
-				return // io.EOF when the stream ends, or the body was closed
-			}
-			// Never block forever on a reader that went away.
-			select {
-			case ch <- SampleFromRaw(rawFromAPI(s)):
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	go streamStats(ctx, res.Body, ch)
 	return ch, nil
 }
 
 // StatsOnce takes a single sample. With IncludePreviousSample the engine
 // reads the counters twice, one second apart, and fills PreCPUStats, which
 // the CPU % needs; a plain one-shot answer has no previous reading and would
-// give a meaningless CPU %. The price is about one second per call.
+// give a meaningless CPU %. The price is about one second per call. A
+// container that is not running gives an error wrapping ErrNotRunning.
 func (e *Engine) StatsOnce(ctx context.Context, id string) (StatsSample, error) {
 	res, err := e.cli.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false, IncludePreviousSample: true})
 	if err != nil {
 		return StatsSample{}, engineErr(err, "no se pudieron leer las métricas de «%s»", shortID(id))
 	}
 	defer res.Body.Close()
-	var s container.StatsResponse
-	if err := json.NewDecoder(res.Body).Decode(&s); err != nil {
-		return StatsSample{}, engineErr(err, "respuesta de métricas inválida para «%s»", shortID(id))
-	}
-	return SampleFromRaw(rawFromAPI(s)), nil
+	s, err := decodeOneSample(res.Body)
+	return s, engineErr(err, "«%s»", shortID(id))
 }
 
 // ListImages lists local images. The image list does not count the

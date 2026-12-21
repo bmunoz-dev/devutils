@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -218,6 +220,55 @@ func rawFromAPI(s container.StatsResponse) RawStats {
 		}
 	}
 	return r
+}
+
+// ErrNotRunning is returned by StatsOnce for a container that is not
+// running: there is nothing to measure, and a zero reading would be a lie.
+var ErrNotRunning = errors.New("no está en ejecución")
+
+// stoppedFrame reports whether a stats frame is the empty placeholder the
+// engine publishes for a container that is not running (or no longer
+// exists): only id and name are set, and the read time is zero. Turning it
+// into a sample would show a fake 0 % / 0 B.
+func stoppedFrame(s container.StatsResponse) bool { return s.Read.IsZero() }
+
+// streamStats decodes the engine's stats stream from body and sends one
+// sample per frame to ch. It returns, closing ch and body, when the stream
+// ends or fails, when the container stops (the engine does not end the
+// stream then: it keeps sending empty frames until the container is
+// removed), or when ctx is done. Engine.StatsStream runs it in a goroutine.
+func streamStats(ctx context.Context, body io.ReadCloser, ch chan<- StatsSample) {
+	defer close(ch)
+	defer body.Close()
+	dec := json.NewDecoder(body)
+	for {
+		var s container.StatsResponse
+		if err := dec.Decode(&s); err != nil {
+			return // io.EOF when the stream ends, or the body was closed
+		}
+		if stoppedFrame(s) {
+			return
+		}
+		// Never block forever on a reader that went away.
+		select {
+		case ch <- SampleFromRaw(rawFromAPI(s)):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// decodeOneSample reads a single stats frame (StatsOnce). An empty frame
+// means the container is not running and yields ErrNotRunning.
+func decodeOneSample(r io.Reader) (StatsSample, error) {
+	var s container.StatsResponse
+	if err := json.NewDecoder(r).Decode(&s); err != nil {
+		return StatsSample{}, fmt.Errorf("respuesta de métricas inválida: %w", err)
+	}
+	if stoppedFrame(s) {
+		return StatsSample{}, ErrNotRunning
+	}
+	return SampleFromRaw(rawFromAPI(s)), nil
 }
 
 // imageFromSummary converts one item of the image list. containers is the

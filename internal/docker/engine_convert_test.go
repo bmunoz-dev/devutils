@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -445,5 +446,128 @@ func TestEngineError_KeepsCause(t *testing.T) {
 	}
 	if !strings.HasPrefix(err.Error(), "no se pudo detener «web»: ") {
 		t.Errorf("message = %q", err.Error())
+	}
+}
+
+// statsFrame encodes one stats frame as the engine sends it. A zero read
+// time is what the daemon publishes for a container that is not running.
+func statsFrame(t *testing.T, read time.Time) []byte {
+	t.Helper()
+	b, err := json.Marshal(container.StatsResponse{
+		ID: "abc", Name: "/web", Read: read,
+		CPUStats:    container.CPUStats{CPUUsage: container.CPUUsage{TotalUsage: 200}, SystemUsage: 1000, OnlineCPUs: 1},
+		PreCPUStats: container.CPUStats{CPUUsage: container.CPUUsage{TotalUsage: 100}, SystemUsage: 500},
+		MemoryStats: container.MemoryStats{Usage: 10, Limit: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(b, '\n')
+}
+
+// pipeBody is the reading end of an io.Pipe that records Close, standing in
+// for the SDK's HTTP body.
+type pipeBody struct {
+	*io.PipeReader
+	closed chan struct{}
+}
+
+func newPipeBody() (*pipeBody, *io.PipeWriter) {
+	pr, pw := io.Pipe()
+	return &pipeBody{PipeReader: pr, closed: make(chan struct{})}, pw
+}
+
+func (b *pipeBody) Close() error {
+	close(b.closed)
+	return b.PipeReader.Close()
+}
+
+// waitClosed fails unless ch is closed (after draining it) within a second.
+func waitClosed(t *testing.T, ch <-chan StatsSample) []StatsSample {
+	t.Helper()
+	var got []StatsSample
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case s, ok := <-ch:
+			if !ok {
+				return got
+			}
+			got = append(got, s)
+		case <-timeout:
+			t.Fatal("stats channel still open")
+		}
+	}
+}
+
+func assertBodyClosed(t *testing.T, b *pipeBody) {
+	t.Helper()
+	select {
+	case <-b.closed:
+	case <-time.After(time.Second):
+		t.Fatal("body not closed")
+	}
+}
+
+func TestStreamStats_EmptyFrameMeansStopped(t *testing.T) {
+	body, pw := newPipeBody()
+	ch := make(chan StatsSample)
+	go streamStats(context.Background(), body, ch)
+	go func() {
+		_, _ = pw.Write(statsFrame(t, time.Now()))
+		_, _ = pw.Write(statsFrame(t, time.Time{})) // container stopped
+		_, _ = pw.Write(statsFrame(t, time.Time{})) // the daemon keeps going; nobody reads it
+	}()
+	got := waitClosed(t, ch)
+	if len(got) != 1 || !got[0].CPUAvailable || got[0].CPUPercent != 20 {
+		t.Errorf("samples = %+v, want exactly the one real frame", got)
+	}
+	assertBodyClosed(t, body)
+}
+
+func TestStreamStats_EOFClosesChannel(t *testing.T) {
+	body, pw := newPipeBody()
+	ch := make(chan StatsSample)
+	go streamStats(context.Background(), body, ch)
+	_ = pw.Close()
+	if got := waitClosed(t, ch); len(got) != 0 {
+		t.Errorf("samples = %+v", got)
+	}
+	assertBodyClosed(t, body)
+}
+
+func TestStreamStats_CancelWhileConsumerAway(t *testing.T) {
+	body, pw := newPipeBody()
+	ch := make(chan StatsSample)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		streamStats(ctx, body, ch)
+		close(done)
+	}()
+	// The frame is decoded, then the send blocks because nobody reads ch.
+	if _, err := pw.Write(statsFrame(t, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("streamStats did not return after cancel (goroutine leak)")
+	}
+	assertBodyClosed(t, body)
+	if _, ok := <-ch; ok {
+		t.Error("channel must be closed after cancel")
+	}
+}
+
+func TestDecodeOneSample(t *testing.T) {
+	s, err := decodeOneSample(bytes.NewReader(statsFrame(t, time.Now())))
+	if err != nil || s.CPUPercent != 20 {
+		t.Errorf("sample = %+v, err = %v", s, err)
+	}
+	_, err = decodeOneSample(bytes.NewReader(statsFrame(t, time.Time{})))
+	if !errors.Is(err, ErrNotRunning) {
+		t.Errorf("empty frame: err = %v, want ErrNotRunning", err)
 	}
 }
