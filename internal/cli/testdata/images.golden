@@ -1,0 +1,4 @@
+REPOSITORIO:TAG  ID            TAMAÑO  CREADA      EN USO
+app:1            0123456789ab  100MiB  2026-12-01  sí
+app:latest       0123456789ab  100MiB  2026-12-01  sí
+<none>           fedcba987654  5MiB    2026-11-02  no

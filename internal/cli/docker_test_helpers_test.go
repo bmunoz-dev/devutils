@@ -47,14 +47,16 @@ func assertGolden(t *testing.T, name, got string) {
 type fakeRunner struct {
 	mu        sync.Mutex
 	runs      [][]string
+	runDirs   []string // working dir of each Run, parallel to runs
 	commands  [][]string
 	lookErr   error
 	commandFn func(args []string) *exec.Cmd
 }
 
-func (r *fakeRunner) Run(_ context.Context, _ string, args []string, _, _ io.Writer) error {
+func (r *fakeRunner) Run(_ context.Context, dir string, args []string, _, _ io.Writer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.runDirs = append(r.runDirs, dir)
 	r.runs = append(r.runs, args)
 	return nil
 }

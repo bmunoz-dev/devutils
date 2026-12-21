@@ -1,0 +1,9 @@
+Contenedores detenidos (1)
+  old
+Imágenes colgantes (1, 10MiB)
+  sha256:aaaaaaaaaaaaaaaa  10MiB
+Redes sin uso (sin tamaño)
+Caché de build (1, 20MiB)
+  build cache  20MiB
+
+Se liberarán ~30MiB
