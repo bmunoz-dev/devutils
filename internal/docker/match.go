@@ -25,9 +25,11 @@ type MatchResult struct {
 
 // ResolveContainer finds the container the user meant by a partial name.
 // Tiers are tried in order and the first with at least one hit wins:
-// ID or ID prefix (query of 3+ chars), exact name, exact compose service,
-// case-insensitive substring of the name. Names are compared without the
-// leading "/" the engine sometimes adds.
+// exact name, ID or ID prefix (query of 3+ chars), exact compose service,
+// case-insensitive substring of the name. The exact name comes first so a
+// container named "cafe" is never shadowed by another whose ID starts with
+// "cafe". Names are compared without the leading "/" the engine sometimes
+// adds.
 func ResolveContainer(all []Container, query string) (MatchResult, error) {
 	if query == "" {
 		return MatchResult{}, noMatch(query)
@@ -35,10 +37,10 @@ func ResolveContainer(all []Container, query string) (MatchResult, error) {
 	lower := strings.ToLower(query)
 
 	tiers := []func(Container) bool{
+		func(c Container) bool { return trimName(c.Name) == strings.TrimPrefix(query, "/") },
 		func(c Container) bool {
 			return len(query) >= minIDPrefix && strings.HasPrefix(c.ID, query)
 		},
-		func(c Container) bool { return trimName(c.Name) == strings.TrimPrefix(query, "/") },
 		func(c Container) bool { return c.Service != "" && c.Service == query },
 		func(c Container) bool { return strings.Contains(strings.ToLower(trimName(c.Name)), lower) },
 	}

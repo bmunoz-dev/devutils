@@ -22,6 +22,16 @@ func TestResolve_ExactNameBeatsSubstring(t *testing.T) {
 	}
 }
 
+// A container literally named "cafe" must win over another container whose
+// ID happens to start with "cafe".
+func TestResolve_ExactNameBeatsIDPrefix(t *testing.T) {
+	all := []Container{{ID: "cafe0123456789", Name: "web"}, {ID: "bbb222", Name: "cafe"}}
+	res, err := ResolveContainer(all, "cafe")
+	if err != nil || res.Match == nil || res.Match.Name != "cafe" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+}
+
 func TestResolve_LeadingSlashIgnored(t *testing.T) {
 	res, err := ResolveContainer([]Container{{ID: "aaa111", Name: "/api"}}, "api")
 	if err != nil || res.Match == nil {
