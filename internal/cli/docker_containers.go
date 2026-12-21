@@ -321,6 +321,7 @@ func sampleAll(ctx context.Context, svc docker.Service, cs []docker.Container) (
 			s, err := svc.StatsOnce(ctx, c.ID)
 			switch {
 			case errors.Is(err, docker.ErrNotRunning):
+				// It stopped after the list was read: no row, and no error.
 			case err != nil:
 				errs[i] = fmt.Errorf("%s: %w", containerName(c), err)
 			default:
