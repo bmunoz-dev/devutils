@@ -100,20 +100,6 @@ func findProject(ps []docker.Project, query string) (docker.Project, error) {
 	return docker.Project{}, usageErrorf("nombre ambiguo, coincide con: %s; usa el nombre completo", strings.Join(names, ", "))
 }
 
-// projectStateText translates the state for humans (JSON keeps the raw value).
-func projectStateText(s docker.ProjectState) string {
-	switch s {
-	case docker.ProjectRunning:
-		return "en ejecución"
-	case docker.ProjectPartial:
-		return "parcial"
-	case docker.ProjectStopped:
-		return "detenido"
-	default:
-		return "apagado"
-	}
-}
-
 func newComposeLsCmd(deps Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
@@ -145,7 +131,7 @@ func newComposeLsCmd(deps Deps) *cobra.Command {
 			}
 			rows := make([][]string, len(ps))
 			for i, p := range ps {
-				rows[i] = []string{p.Name, projectStateText(p.State), fmt.Sprint(len(p.Containers)), orDash(p.WorkingDir)}
+				rows[i] = []string{p.Name, docker.ProjectStateLabel(p.State), fmt.Sprint(len(p.Containers)), orDash(p.WorkingDir)}
 			}
 			e.printer.Table([]string{"PROYECTO", "ESTADO", "CONTENEDORES", "CARPETA"}, rows)
 			return nil

@@ -8,7 +8,11 @@
 // exported field carries an explicit snake_case json tag.
 package docker
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // ContainerState is the lifecycle state reported by the engine.
 type ContainerState string
@@ -45,6 +49,30 @@ type Port struct {
 	HostPort      uint16 `json:"host_port"`
 	ContainerPort uint16 `json:"container_port"`
 	Proto         string `json:"proto"`
+}
+
+// PortsText renders ports for people, the same in the CLI and the panel:
+// published ports as "8080→80" (the protocol is added when it is not tcp:
+// "53→53/udp") and exposed-only ones as "5432/tcp", joined by ", ". Engines
+// report a mapping once per IP family, so duplicates are dropped. No ports
+// give "": each caller decides what to show instead.
+func PortsText(ports []Port) string {
+	var parts []string
+	seen := map[string]bool{}
+	for _, p := range ports {
+		s := fmt.Sprintf("%d/%s", p.ContainerPort, p.Proto)
+		if p.HostPort != 0 {
+			s = fmt.Sprintf("%d→%d", p.HostPort, p.ContainerPort)
+			if p.Proto != "" && p.Proto != "tcp" {
+				s += "/" + p.Proto
+			}
+		}
+		if !seen[s] {
+			seen[s] = true
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ContainerDetail is a Container plus what `docker inspect` adds.

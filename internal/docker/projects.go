@@ -29,6 +29,23 @@ const (
 	ProjectDown    ProjectState = "down"    // no containers at all
 )
 
+// ProjectStateLabel returns the Spanish word for a project state, shared by
+// the CLI and the panel. Unknown states come back as their raw value.
+func ProjectStateLabel(s ProjectState) string {
+	switch s {
+	case ProjectRunning:
+		return "en ejecución"
+	case ProjectPartial:
+		return "en ejecución parcial"
+	case ProjectStopped:
+		return "detenido"
+	case ProjectDown:
+		return "bajado"
+	default:
+		return string(s)
+	}
+}
+
 // Project is a Compose project. It is part of the `--json` contract of
 // `compose ls`.
 type Project struct {

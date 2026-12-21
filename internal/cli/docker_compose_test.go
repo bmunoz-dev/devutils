@@ -38,7 +38,7 @@ func TestComposeLs_IncludesRegistryDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.out.String()
-	for _, want := range []string{"PROYECTO", "blog", "apagado", "/srv/blog", "shop", "en ejecución"} {
+	for _, want := range []string{"PROYECTO", "blog", "bajado", "/srv/blog", "shop", "en ejecución"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}

@@ -52,7 +52,7 @@ func runPs(deps Deps, cmd *cobra.Command, all bool) error {
 	}
 	rows := make([][]string, len(list))
 	for i, c := range list {
-		rows[i] = []string{containerName(c), orDash(c.Project), c.Status, c.Image, formatPorts(c.Ports)}
+		rows[i] = []string{containerName(c), orDash(c.Project), c.Status, c.Image, orDash(docker.PortsText(c.Ports))}
 	}
 	e.printer.Table([]string{"NOMBRE", "PROYECTO", "ESTADO", "IMAGEN", "PUERTOS"}, rows)
 	return nil
@@ -76,24 +76,6 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
-}
-
-// formatPorts renders "8080->80/tcp, 5432/tcp". Engines report the same
-// mapping once per IP family, so duplicates are dropped.
-func formatPorts(ports []docker.Port) string {
-	var parts []string
-	seen := map[string]bool{}
-	for _, p := range ports {
-		s := fmt.Sprintf("%d/%s", p.ContainerPort, p.Proto)
-		if p.HostPort != 0 {
-			s = fmt.Sprintf("%d->%s", p.HostPort, s)
-		}
-		if !seen[s] {
-			seen[s] = true
-			parts = append(parts, s)
-		}
-	}
-	return orDash(strings.Join(parts, ", "))
 }
 
 // ---- logs ----

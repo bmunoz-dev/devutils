@@ -267,3 +267,18 @@ func TestProjectFromDir_NameFallsBackToFolder(t *testing.T) {
 		t.Errorf("name = %q, want site", p.Name)
 	}
 }
+
+// The CLI and the panel share these words; "bajado" is the spec's.
+func TestProjectStateLabel(t *testing.T) {
+	want := map[ProjectState]string{
+		ProjectRunning: "en ejecución",
+		ProjectPartial: "en ejecución parcial",
+		ProjectStopped: "detenido",
+		ProjectDown:    "bajado",
+	}
+	for s, w := range want {
+		if got := ProjectStateLabel(s); got != w {
+			t.Errorf("%s: got %q, want %q", s, got, w)
+		}
+	}
+}

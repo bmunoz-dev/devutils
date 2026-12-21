@@ -182,7 +182,7 @@ func (p *Panel) groupDetail(r row) []string {
 		dir = "desconocida"
 	}
 	return []string{
-		t.Title.Render(r.project.Name) + "  " + t.Muted.Render(projectStateText(r.project.State)),
+		t.Title.Render(r.project.Name) + "  " + t.Muted.Render(docker.ProjectStateLabel(r.project.State)),
 		"",
 		t.Muted.Render("Carpeta       ") + dir,
 		t.Muted.Render("Contenedores  ") + fmt.Sprintf("%d (%d en ejecución)", r.count, running),
@@ -261,25 +261,12 @@ func (p *Panel) metricLines(samples []docker.StatsSample, width int) []string {
 	return []string{cpu, mem, net, disk}
 }
 
-// portsText renders published ports as "3000→3000" and exposed-only ones as
-// "5432/tcp". Engines report a mapping once per IP family: duplicates go.
+// portsText is docker.PortsText, or "ninguno" when there are no ports.
 func portsText(ports []docker.Port) string {
-	var parts []string
-	seen := map[string]bool{}
-	for _, pt := range ports {
-		s := fmt.Sprintf("%d/%s", pt.ContainerPort, pt.Proto)
-		if pt.HostPort != 0 {
-			s = fmt.Sprintf("%d→%d", pt.HostPort, pt.ContainerPort)
-		}
-		if !seen[s] {
-			seen[s] = true
-			parts = append(parts, s)
-		}
+	if s := docker.PortsText(ports); s != "" {
+		return s
 	}
-	if len(parts) == 0 {
-		return "ninguno"
-	}
-	return strings.Join(parts, "  ")
+	return "ninguno"
 }
 
 // containerStateText translates the engine state for the user.
@@ -297,22 +284,6 @@ func containerStateText(s docker.ContainerState) string {
 		return "reiniciando"
 	case docker.StateDead:
 		return "muerto"
-	default:
-		return string(s)
-	}
-}
-
-// projectStateText translates a project state for the user.
-func projectStateText(s docker.ProjectState) string {
-	switch s {
-	case docker.ProjectRunning:
-		return "en ejecución"
-	case docker.ProjectPartial:
-		return "en ejecución parcial"
-	case docker.ProjectStopped:
-		return "detenido"
-	case docker.ProjectDown:
-		return "bajado"
 	default:
 		return string(s)
 	}
