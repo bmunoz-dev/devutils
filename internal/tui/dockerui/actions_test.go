@@ -88,6 +88,38 @@ func TestRestart_ConfirmThenCall(t *testing.T) {
 	}
 }
 
+// The engine's errors already say what failed ("no se pudo reiniciar «id»:
+// …"); the status line shows them once, capitalized, with no extra prefix.
+func TestPanel_EngineErrorsNotDoubled(t *testing.T) {
+	cases := []struct {
+		method, verb string
+		keys         []string
+	}{
+		{"RestartContainer", "no se pudo reiniciar", []string{"r", "y"}},
+		{"StopContainer", "no se pudo detener", []string{"x", "y"}},
+		{"InspectContainer", "no se pudo inspeccionar", []string{"i"}},
+		{"Logs", "no se pudieron leer los logs de", []string{"l"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method, func(t *testing.T) {
+			fake := fixture()
+			// The same shape as docker.engineErr.
+			fake.Errs = map[string]error{tc.method: fmt.Errorf("%s «api1»: %w", tc.verb, errors.New("conflicto"))}
+			p := loadedPanel(t, fake)
+			for _, k := range tc.keys {
+				press(t, p, k)
+			}
+			out := strings.ToLower(view(p))
+			if n := strings.Count(out, tc.verb); n != 1 {
+				t.Errorf("%q appears %d times, want once:\n%s", tc.verb, n, view(p))
+			}
+			if want := capitalize(tc.verb) + " «api1»: conflicto"; !strings.Contains(view(p), want) {
+				t.Errorf("status should read %q:\n%s", want, view(p))
+			}
+		})
+	}
+}
+
 func TestRemove_DefaultsToNo(t *testing.T) {
 	fake := fixture()
 	p := loadedPanel(t, fake)
@@ -152,7 +184,7 @@ func TestActions_ErrorShownAsReported(t *testing.T) {
 	p := loadedPanel(t, fake)
 	press(t, p, "r")
 	press(t, p, "y")
-	if !strings.Contains(view(p), "no se pudo contactar con el motor") {
+	if !strings.Contains(view(p), "No se pudo contactar con el motor") {
 		t.Errorf("the service error should reach the status line:\n%s", view(p))
 	}
 }
@@ -279,7 +311,7 @@ func TestInspect_ErrorGoesToStatus(t *testing.T) {
 	fake.Errs = map[string]error{"InspectContainer": errors.New("sin respuesta")}
 	p := loadedPanel(t, fake)
 	press(t, p, "i")
-	if p.inspect != nil || !strings.Contains(view(p), "sin respuesta") {
+	if p.inspect != nil || !strings.Contains(view(p), "Sin respuesta") {
 		t.Errorf("an inspect error should return to the tree with a status:\n%s", view(p))
 	}
 }

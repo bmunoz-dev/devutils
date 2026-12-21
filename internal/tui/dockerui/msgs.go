@@ -35,12 +35,10 @@ type statsMsg struct {
 
 // actionDoneMsg reports that an action on a container or project finished.
 // label is the Spanish text shown in the status line on success; on failure
-// the status reads "<failLabel>: <err>" (or "<label>: <err>" when failLabel
-// is empty).
+// the status shows err, capitalized: it must already say what failed.
 type actionDoneMsg struct {
-	label     string
-	failLabel string
-	err       error
+	label string
+	err   error
 }
 
 // tickMsg fires every refresh interval to reload the container list.

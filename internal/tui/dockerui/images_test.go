@@ -2,6 +2,7 @@ package dockerui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -91,13 +92,14 @@ func TestImagesTab_RemoveConfirm(t *testing.T) {
 
 func TestImagesTab_RemoveErrorShown(t *testing.T) {
 	fake := imagesFixture()
-	fake.Errs = map[string]error{"RemoveImage": fmt.Errorf("la imagen está en uso")}
+	// Shaped like the Engine's error, which already names the image.
+	fake.Errs = map[string]error{"RemoveImage": fmt.Errorf("no se pudo eliminar la imagen «node:22»: %w", errors.New("está en uso"))}
 	p := imagesPanel(t, fake)
 	selectImage(t, p, "node:22")
 	press(t, p, "D")
 	press(t, p, "y")
-	if l := lineWith(p, "No se pudo eliminar node:22"); !strings.Contains(l, "la imagen está en uso") {
-		t.Errorf("the engine error should reach the status line:\n%s", view(p))
+	if l := lineWith(p, "No se pudo eliminar la imagen «node:22»: está en uso"); l == "" || strings.Count(l, "se pudo eliminar") != 1 {
+		t.Errorf("the engine error should reach the status line once:\n%s", view(p))
 	}
 }
 

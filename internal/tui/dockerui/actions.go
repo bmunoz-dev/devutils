@@ -2,6 +2,7 @@ package dockerui
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 
@@ -89,7 +90,7 @@ func (p *Panel) askRestart(c docker.Container) {
 	p.modal = &modal{
 		confirm: components.NewConfirm("¿Reiniciar el contenedor?", []string{c.Name}, false),
 		onYes: func() tea.Cmd {
-			return p.act("✓ Reiniciado "+c.Name, "No se pudo reiniciar "+c.Name,
+			return p.act("✓ Reiniciado "+c.Name,
 				func() error { return p.deps.Svc.RestartContainer(p.ctx, c.ID) })
 		},
 	}
@@ -99,13 +100,13 @@ func (p *Panel) askRestart(c docker.Container) {
 // one right away: starting is harmless, so it needs no confirmation.
 func (p *Panel) toggleRunning(c docker.Container) tea.Cmd {
 	if c.State != docker.StateRunning {
-		return p.act("✓ Iniciado "+c.Name, "No se pudo iniciar "+c.Name,
+		return p.act("✓ Iniciado "+c.Name,
 			func() error { return p.deps.Svc.StartContainer(p.ctx, c.ID) })
 	}
 	p.modal = &modal{
 		confirm: components.NewConfirm("¿Detener el contenedor?", []string{c.Name}, false),
 		onYes: func() tea.Cmd {
-			return p.act("✓ Detenido "+c.Name, "No se pudo detener "+c.Name,
+			return p.act("✓ Detenido "+c.Name,
 				func() error { return p.deps.Svc.StopContainer(p.ctx, c.ID) })
 		},
 	}
@@ -123,16 +124,18 @@ func (p *Panel) askRemove(c docker.Container) {
 	p.modal = &modal{
 		confirm: components.NewConfirm("¿Eliminar el contenedor?", body, true),
 		onYes: func() tea.Cmd {
-			return p.act("✓ Eliminado "+c.Name, "No se pudo eliminar "+c.Name,
+			return p.act("✓ Eliminado "+c.Name,
 				func() error { return p.deps.Svc.RemoveContainer(p.ctx, c.ID, running) })
 		},
 	}
 }
 
-// act runs fn in a command and reports the outcome as an actionDoneMsg.
-func (p *Panel) act(done, failed string, fn func() error) tea.Cmd {
+// act runs fn in a command and reports the outcome as an actionDoneMsg:
+// done on success, fn's error otherwise (the Service's errors already say
+// what failed, e.g. "no se pudo reiniciar «…»: …").
+func (p *Panel) act(done string, fn func() error) tea.Cmd {
 	return func() tea.Msg {
-		return actionDoneMsg{label: done, failLabel: failed, err: fn()}
+		return actionDoneMsg{label: done, err: fn()}
 	}
 }
 
@@ -165,7 +168,10 @@ func shellDone(err error) tea.Msg {
 	if errors.As(err, &exitErr) {
 		err = nil
 	}
-	return actionDoneMsg{failLabel: "No se pudo abrir la shell", err: err}
+	if err != nil {
+		err = fmt.Errorf("no se pudo abrir la shell: %w", err)
+	}
+	return actionDoneMsg{err: err}
 }
 
 // modalLines renders the open confirmation centered in the body area.

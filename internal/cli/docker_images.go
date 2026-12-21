@@ -123,7 +123,7 @@ func newImagesRmCmd(deps Deps) *cobra.Command {
 			var errs []error
 			for _, ref := range args {
 				if err := svc.RemoveImage(ctx, ref, force); err != nil {
-					errs = append(errs, fmt.Errorf("%s: %w", ref, err))
+					errs = append(errs, err) // it already names the image
 					continue
 				}
 				e.info("✓ eliminada %s", ref)
@@ -221,7 +221,7 @@ func newImagesPullCmd(deps Deps) *cobra.Command {
 			}
 			// Engine progress goes to stderr so stdout stays clean.
 			if err := svc.PullImage(ctx, args[0], deps.Stderr); err != nil {
-				return fmt.Errorf("%s: %w", args[0], err)
+				return err // it already names the image
 			}
 			e.info("✓ descargada %s", args[0])
 			return nil

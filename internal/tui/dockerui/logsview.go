@@ -163,7 +163,7 @@ func (p *Panel) onLogsOpened(msg logsOpenedMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		p.closeLogs()
-		p.status = status{text: "No se pudieron leer los logs: " + msg.err.Error(), err: true}
+		p.status = status{text: capitalize(msg.err.Error()), err: true} // it names the container
 		return nil
 	}
 	p.logs.reader = msg.reader

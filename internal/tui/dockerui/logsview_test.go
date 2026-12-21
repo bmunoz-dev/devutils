@@ -150,7 +150,7 @@ func TestLogsView_OpenError(t *testing.T) {
 	fake.Errs = map[string]error{"Logs": io.ErrUnexpectedEOF}
 	p := loadedPanel(t, fake)
 	press(t, p, "l")
-	if p.logs != nil || !strings.Contains(view(p), "unexpected EOF") {
+	if p.logs != nil || !strings.Contains(view(p), "Unexpected EOF") {
 		t.Errorf("a failed open should return to the tree with a status:\n%s", view(p))
 	}
 }

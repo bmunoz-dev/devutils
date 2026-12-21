@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +110,16 @@ func TestImagesPull(t *testing.T) {
 	}
 	if !strings.Contains(h.errBuf.String(), "✓ descargada alpine:3") || h.out.Len() != 0 {
 		t.Errorf("stderr = %q stdout = %q", h.errBuf, h.out)
+	}
+}
+
+// The Engine's error already names the image; the CLI must not prefix it again.
+func TestImagesPull_ErrorNotDoubled(t *testing.T) {
+	h := newHarness(t)
+	engineErr := fmt.Errorf("no se pudo descargar «alpine:3»: %w", errors.New("sin red"))
+	h.svc.Errs = map[string]error{"PullImage": engineErr}
+	err := h.run("docker", "images", "pull", "alpine:3")
+	if err == nil || err.Error() != engineErr.Error() {
+		t.Errorf("err = %v, want %v", err, engineErr)
 	}
 }

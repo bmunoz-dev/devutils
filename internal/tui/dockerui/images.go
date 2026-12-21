@@ -142,7 +142,7 @@ func (p *Panel) askRemoveImage(r imageRow) {
 	p.modal = &modal{
 		confirm: components.NewConfirm("¿Eliminar la imagen?", body, true),
 		onYes: func() tea.Cmd {
-			return p.act("✓ Eliminada "+r.ref, "No se pudo eliminar "+r.ref,
+			return p.act("✓ Eliminada "+r.ref,
 				func() error { return p.deps.Svc.RemoveImage(p.ctx, r.target(), false) })
 		},
 	}

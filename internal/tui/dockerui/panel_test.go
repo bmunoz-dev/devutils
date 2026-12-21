@@ -492,7 +492,7 @@ func TestPanel_ActionDoneReportsAndReloads(t *testing.T) {
 		t.Errorf("status should show the action result:\n%s", view(p))
 	}
 	_, _ = p.Update(actionDoneMsg{label: "reiniciar api", err: errors.New("falló")})
-	if !strings.Contains(view(p), "falló") {
+	if !strings.Contains(view(p), "Falló") {
 		t.Errorf("status should show the action error:\n%s", view(p))
 	}
 }

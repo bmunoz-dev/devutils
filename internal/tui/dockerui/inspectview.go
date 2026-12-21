@@ -49,7 +49,7 @@ func (p *Panel) onInspectLoaded(msg inspectLoadedMsg) {
 	}
 	if msg.err != nil {
 		p.inspect = nil
-		p.status = status{text: "No se pudo inspeccionar " + v.name + ": " + msg.err.Error(), err: true}
+		p.status = status{text: capitalize(msg.err.Error()), err: true} // it names the container
 		return
 	}
 	v.detail = &msg.detail

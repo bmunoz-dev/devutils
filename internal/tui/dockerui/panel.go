@@ -9,7 +9,6 @@ package dockerui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -203,11 +202,7 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.onInspectLoaded(msg)
 	case actionDoneMsg:
 		if msg.err != nil {
-			prefix := msg.label
-			if msg.failLabel != "" {
-				prefix = msg.failLabel
-			}
-			p.status = status{text: fmt.Sprintf("%s: %v", prefix, msg.err), err: true}
+			p.status = status{text: capitalize(msg.err.Error()), err: true}
 		} else {
 			p.status = status{text: msg.label}
 		}
