@@ -1,0 +1,59 @@
+package components
+
+import (
+	"strings"
+
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/bmunoz-dev/devutils/internal/tui"
+)
+
+// WaitScreen shows a spinner and a message (for example while the engine
+// starts) or, after SetError, the failure with a hint on how to recover.
+type WaitScreen struct {
+	spinner spinner.Model
+	msg     string
+	err     error
+	hint    string
+}
+
+// NewWaitScreen creates a wait screen showing msg.
+func NewWaitScreen(msg string) WaitScreen {
+	return WaitScreen{spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), msg: msg}
+}
+
+// Init starts the spinner animation.
+func (w WaitScreen) Init() tea.Cmd { return w.spinner.Tick }
+
+// Update advances the spinner.
+func (w WaitScreen) Update(msg tea.Msg) (WaitScreen, tea.Cmd) {
+	var cmd tea.Cmd
+	w.spinner, cmd = w.spinner.Update(msg)
+	return w, cmd
+}
+
+// SetMessage changes the progress message.
+func (w WaitScreen) SetMessage(msg string) WaitScreen { w.msg = msg; return w }
+
+// SetError replaces the spinner with err and a recovery hint.
+func (w WaitScreen) SetError(err error, hint string) WaitScreen {
+	w.err, w.hint = err, hint
+	return w
+}
+
+// View renders the screen centered in width x height.
+func (w WaitScreen) View(t tui.Theme, width, height int) string {
+	var body string
+	if w.err != nil {
+		lines := []string{t.Danger.Render(w.err.Error())}
+		if w.hint != "" {
+			lines = append(lines, t.Muted.Render(w.hint))
+		}
+		lines = append(lines, "", t.Dim.Render("q para salir"))
+		body = strings.Join(lines, "\n")
+	} else {
+		body = t.Accent.Render(w.spinner.View()) + " " + w.msg
+	}
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, body)
+}
