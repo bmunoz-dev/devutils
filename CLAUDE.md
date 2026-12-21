@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es
+
+`devutils` es un CLI/TUI en Go (Cobra + Bubble Tea v2) que reunirá varias utilidades; hoy solo existe la de Docker, y las demás aparecen en el menú como «próximamente» (`internal/cli/menu.go`). Es también un proyecto para que bmunoz aprenda Go leyéndolo: el código debe ser claro y con comentarios que expliquen el porqué. El diseño y sus decisiones están en `docs/superpowers/specs/`; el README documenta cada comando, opción y tecla.
+
+## Comandos
+
+```sh
+make build              # ./devutils, con la versión tomada de git
+make build-windows      # dist/devutils.exe
+make test               # pruebas unitarias, sin Docker
+make test-integration   # necesita un motor de Docker corriendo; descarga alpine
+make lint               # go vet (también con el tag integration) y staticcheck
+
+go test ./internal/cli -run TestPs_JSON -v   # una sola prueba
+go test ./internal/cli/ -update              # regenera los golden de internal/cli/testdata
+```
+
+## Arquitectura
+
+Capas: `cmd/devutils` (solo conecta dependencias reales y convierte el error en código de salida) → `internal/cli` (comandos Cobra) e `internal/tui` (Bubble Tea) → `internal/docker` (dominio).
+
+- **`docker.Service` es la frontera con el motor.** CLI y TUI dependen de esa interfaz, nunca del SDK de Moby, que solo se importa en `engine.go` y `engine_convert.go`. Al añadir un método hay que implementarlo en `Engine` y en `dockertest.Fake`.
+- **Dos vías hacia Docker.** El SDK cubre contenedores, stats, logs, imágenes y prune. Compose, la shell interactiva y el arranque de Docker Desktop lanzan procesos a través de `docker.Runner`. `ResolveEndpoint` elige el motor (`DOCKER_HOST` → contexto activo → socket por defecto) y ese mismo `Endpoint` alimenta ambas vías; no crear clientes ni procesos que se lo salten.
+- **`cli.Deps` inyecta todo lo externo** (streams, entorno, TTY, rutas, `GOOS`, tiempos de espera). Las pruebas de comandos usan `newHarness` (`docker_test_helpers_test.go`), que lo rellena con dobles; un comando no debe leer `os.*` directamente.
+- **`dockerEnv` (`internal/cli/docker.go`) es el contexto de cada comando.** `connect()` carga la config y crea `Service` y `Runner` sin comprobar el motor; `ready()` además lo arranca si está permitido. `resolveOne`/`resolveAll` traducen nombres parciales a contenedores antes de tocar nada.
+- **Panel (`internal/tui/dockerui`).** `Panel` es el modelo raíz, un puntero que `Update` modifica en el sitio. Todo trabajo con el motor va en un `tea.Cmd` y vuelve como mensaje de `msgs.go`; el estado solo se toca desde `Update`. Los mensajes con campo `gen` permiten ignorar respuestas tardías de una petición o un stream ya reemplazado: mantener ese patrón al añadir cargas asíncronas. `App` envuelve al panel con una pantalla de espera solo si el motor está apagado al abrir.
+- **Proyectos de Compose (`projects.go`).** `DiscoverProjects` combina las etiquetas de los contenedores, el registro `projects.json` en la caché del usuario y la config, en ese orden de prioridad; así un proyecto bajado sigue visible. Siempre se ejecuta `docker compose -p <nombre>`, por lo que un nombre mal calculado crearía un proyecto paralelo con volúmenes vacíos: `composeProjectName` replica las reglas de Compose.
+- **Limpieza (`clean.go`).** Primero se construye un `CleanPlan` que solo lee, se muestra y se confirma. El valor por defecto es conservador; los volúmenes con nombre exigen elección explícita.
+
+## Convenciones
+
+- Nombres y comentarios del código en inglés; todo lo que ve el usuario (mensajes, errores, ayuda) en español. Cobra genera textos en inglés, que `root.go` traduce; usar `usageErrorf`, `noArgs` y `needArgs` en vez de los validadores de Cobra.
+- Datos por stdout; mensajes, progreso y errores por stderr. Escribir a través de `output.Printer` y `dockerEnv.info` (respeta `--quiet`).
+- `--json` es un contrato estable: claves en `snake_case` y listas vacías como `[]`, nunca `null`.
+- Códigos de salida en `internal/exitcode`: 0, 1, 2 (`UsageError`) y 130 (cancelación).
+- Las acciones destructivas muestran lo afectado y piden confirmación; sin terminal y sin `--yes` fallan con código 2.
+- Debe compilar para Linux y Windows sin cgo. devutils nunca ejecuta `sudo`: con el motor nativo muestra el comando para que lo ejecute el usuario.
+- Un cambio en comandos, opciones, teclas o configuración se refleja también en el README.
