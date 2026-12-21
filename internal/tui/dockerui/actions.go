@@ -139,21 +139,15 @@ func (p *Panel) act(done string, fn func() error) tea.Cmd {
 	}
 }
 
-// errNotRunning and errShellNoCLI are the notices of the shell key.
-var (
-	errNotRunning = errors.New("El contenedor no está en ejecución")
-	errShellNoCLI = errors.New("Se necesita el comando docker en el PATH para abrir una shell")
-)
-
 // openShell suspends the panel and runs `docker exec -it` on the terminal.
 // The container must be running and the docker CLI installed.
 func (p *Panel) openShell(c docker.Container) tea.Cmd {
 	switch {
 	case c.State != docker.StateRunning:
-		p.status = status{text: errNotRunning.Error(), err: true}
+		p.status = status{text: "El contenedor " + docker.ErrNotRunning.Error(), err: true}
 		return nil
 	case p.deps.Runner == nil || p.deps.Runner.LookPath() != nil:
-		p.status = status{text: errShellNoCLI.Error(), err: true}
+		p.status = status{text: "No se puede abrir la shell: " + docker.ErrNoDockerCLI.Error(), err: true}
 		return nil
 	}
 	cmd := p.deps.Runner.Command(p.ctx, "", docker.ShellExecArgs(c.ID, p.deps.Shell)...)

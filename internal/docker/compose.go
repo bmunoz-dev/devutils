@@ -65,7 +65,7 @@ type Compose struct {
 // error if Compose itself failed.
 func (c Compose) Run(ctx context.Context, p Project, action ComposeAction, opts ComposeOpts, stdout, stderr io.Writer) error {
 	if err := c.Runner.LookPath(); err != nil {
-		return ErrNoDockerCLI
+		return fmt.Errorf("no se puede ejecutar Compose: %w", ErrNoDockerCLI)
 	}
 	err := c.Runner.Run(ctx, p.WorkingDir, ComposeArgs(p, action, opts), stdout, stderr)
 	// The cancellation is checked first: when Ctrl+C stops `logs -f`, the

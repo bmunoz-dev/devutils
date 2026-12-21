@@ -44,7 +44,7 @@ func (p *Panel) projectAction(action string, pr docker.Project) tea.Cmd {
 	}
 	r := p.deps.Compose.Runner
 	if r == nil || r.LookPath() != nil {
-		p.status = status{text: docker.ErrNoDockerCLI.Error(), err: true}
+		p.status = status{text: "No se puede ejecutar Compose: " + docker.ErrNoDockerCLI.Error(), err: true}
 		return nil
 	}
 	// up and build read the compose files, which live in the project folder.

@@ -209,7 +209,7 @@ func TestShell_NoDockerCLI(t *testing.T) {
 	selectContainer(t, p, "nexus_soft-api-1")
 
 	press(t, p, "s")
-	if !strings.Contains(view(p), "Se necesita el comando docker") {
+	if !strings.Contains(view(p), "No se puede abrir la shell: se necesita el comando docker en el PATH") {
 		t.Errorf("status should explain the missing docker CLI:\n%s", view(p))
 	}
 	if len(runner.commands) != 0 {

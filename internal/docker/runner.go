@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// ErrNoDockerCLI is returned when an operation needs the docker CLI and it is
-// not on PATH.
-var ErrNoDockerCLI = errors.New("Se necesita el comando docker en el PATH para Compose")
+// ErrNoDockerCLI means an operation needs the docker CLI and it is not on
+// PATH. It says nothing about the operation: callers wrap it once with
+// their context ("no se puede abrir la shell: …").
+var ErrNoDockerCLI = errors.New("se necesita el comando docker en el PATH")
 
 // Runner executes the docker CLI (and a few other binaries) against the
 // resolved Endpoint. It is an interface so tests never spawn real processes.

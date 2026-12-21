@@ -327,7 +327,7 @@ func TestCompose_NoDockerCLI(t *testing.T) {
 	p, _ := composePanel(t, runner)
 	selectProject(t, p, "legacy")
 	press(t, p, "u")
-	if p.form != nil || !strings.Contains(view(p), docker.ErrNoDockerCLI.Error()) {
+	if p.form != nil || !strings.Contains(view(p), "No se puede ejecutar Compose: se necesita el comando docker en el PATH") {
 		t.Errorf("without the docker CLI the status should say so:\n%s", view(p))
 	}
 }

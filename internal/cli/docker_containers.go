@@ -373,7 +373,7 @@ func newShellCmd(deps Deps) *cobra.Command {
 				return err
 			}
 			if err := e.runner.LookPath(); err != nil {
-				return errors.New("se necesita el comando docker en el PATH para abrir una shell")
+				return fmt.Errorf("no se puede abrir la shell: %w", docker.ErrNoDockerCLI)
 			}
 			cs, err := e.resolveAll(ctx, svc, args)
 			if err != nil {

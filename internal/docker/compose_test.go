@@ -85,8 +85,8 @@ func TestComposeRun_UsesWorkingDir(t *testing.T) {
 func TestComposeRun_NoDockerCLI(t *testing.T) {
 	r := &composeRunner{lookErr: errors.New("not found")}
 	err := Compose{Runner: r}.Run(context.Background(), odoo, ActionUp, ComposeOpts{}, &bytes.Buffer{}, &bytes.Buffer{})
-	if !errors.Is(err, ErrNoDockerCLI) {
-		t.Fatalf("err = %v, want ErrNoDockerCLI", err)
+	if !errors.Is(err, ErrNoDockerCLI) || err.Error() != "no se puede ejecutar Compose: se necesita el comando docker en el PATH" {
+		t.Fatalf("err = %v, want ErrNoDockerCLI with context", err)
 	}
 	if r.called {
 		t.Error("Run must not be called when the CLI is missing")

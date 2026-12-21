@@ -133,7 +133,7 @@ func TestCompose_NoDockerCLI(t *testing.T) {
 	h := composeHarness(t)
 	h.runner.lookErr = errors.New("not found")
 	err := h.run("docker", "compose", "up", "shop")
-	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "Se necesita el comando docker en el PATH para Compose") {
+	if exitcode.Code(err) != 1 || err.Error() != "no se puede ejecutar Compose: se necesita el comando docker en el PATH" {
 		t.Errorf("Code = %d, err = %v", exitcode.Code(err), err)
 	}
 }

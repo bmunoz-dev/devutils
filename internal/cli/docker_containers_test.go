@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -297,7 +298,8 @@ func TestShell_NoDockerCLI(t *testing.T) {
 	h.deps.IsTTY = func() bool { return true }
 	h.runner.lookErr = docker.ErrNoDockerCLI
 	err := h.run("docker", "shell", "api")
-	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "docker") {
+	if exitcode.Code(err) != 1 || !errors.Is(err, docker.ErrNoDockerCLI) ||
+		err.Error() != "no se puede abrir la shell: se necesita el comando docker en el PATH" {
 		t.Errorf("err = %v (code %d)", err, exitcode.Code(err))
 	}
 }
