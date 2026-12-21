@@ -157,7 +157,7 @@ func TestStart_NoDockerCLIOnWindows(t *testing.T) {
 	r, p := &fakeRunner{lookErr: errors.New("not found")}, &fakePinger{}
 	c, _ := newController(r, p, "windows", true)
 	err := c.Start(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "CLI de Docker") {
+	if !errors.Is(err, ErrNoDockerCLI) || !strings.Contains(err.Error(), "Docker Desktop") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -169,8 +169,9 @@ func TestStart_NativeEngineNeedsManual(t *testing.T) {
 	if !errors.Is(err, ErrNeedsManualStart) {
 		t.Fatalf("err = %v, want ErrNeedsManualStart", err)
 	}
-	if !strings.Contains(err.Error(), "sudo systemctl start docker") {
-		t.Fatalf("missing hint: %v", err)
+	// It says the engine is down, not just that it is "managed manually".
+	if want := "Docker no está corriendo y devutils no puede iniciarlo: ejecuta «sudo systemctl start docker»"; err.Error() != want {
+		t.Fatalf("err = %q, want %q", err, want)
 	}
 	if len(r.dockerCalls)+len(r.rawCalls) != 0 {
 		t.Fatal("must never run anything (no sudo)")
@@ -195,7 +196,8 @@ func TestStart_WindowsFailureNeedsManual(t *testing.T) {
 	if !errors.Is(err, ErrNeedsManualStart) {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(err.Error(), "Inicia Docker Desktop") || !strings.Contains(err.Error(), "no such command") {
+	if !strings.HasPrefix(err.Error(), "Docker no está corriendo y devutils no puede iniciarlo: inicia Docker Desktop") ||
+		!strings.Contains(err.Error(), "no such command") {
 		t.Fatalf("message = %v", err)
 	}
 	if len(r.rawCalls) != 0 {
@@ -216,8 +218,8 @@ func TestStop(t *testing.T) {
 	r2 := &fakeRunner{}
 	c2, _ := newController(r2, &fakePinger{}, "linux", false)
 	err := c2.Stop(context.Background())
-	if !errors.Is(err, ErrNeedsManualStart) || !strings.Contains(err.Error(), "sudo systemctl stop docker") {
-		t.Fatalf("err = %v", err)
+	if want := "devutils no puede detener Docker: ejecuta «sudo systemctl stop docker»"; !errors.Is(err, ErrNeedsManualStart) || err.Error() != want {
+		t.Fatalf("err = %q, want %q", err, want)
 	}
 }
 

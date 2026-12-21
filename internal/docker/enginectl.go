@@ -21,8 +21,8 @@ var (
 	// ErrEngineDown means the Docker engine does not answer.
 	ErrEngineDown = errors.New("Docker no está corriendo")
 	// ErrNeedsManualStart means devutils cannot start or stop the engine by
-	// itself; the error message carries the command the user should run.
-	ErrNeedsManualStart = errors.New("Docker debe gestionarse manualmente")
+	// itself; the error message (see needsManual) says what to do instead.
+	ErrNeedsManualStart = errors.New("devutils no puede gestionar Docker")
 )
 
 // EngineStatus is the state reported by EngineController.Status.
@@ -96,15 +96,22 @@ func (c *EngineController) desktopManaged() bool {
 func (c *EngineController) manualHint(action string) string {
 	if c.GOOS == "windows" {
 		if action == "stop" {
-			return "Cierra Docker Desktop"
+			return "cierra Docker Desktop"
 		}
-		return "Inicia Docker Desktop"
+		return "inicia Docker Desktop"
 	}
-	return "Ejecuta: sudo systemctl " + action + " docker"
+	return "ejecuta «sudo systemctl " + action + " docker»"
 }
 
+// needsManual builds the ErrNeedsManualStart error for action ("start" or
+// "stop"): what devutils cannot do, the hint, and the detail of what failed
+// (if anything was tried). Start is only reached with the engine down, so
+// its message says so first.
 func (c *EngineController) needsManual(action, detail string) error {
-	msg := fmt.Sprintf("%v. %s", ErrNeedsManualStart, c.manualHint(action))
+	msg := "devutils no puede detener Docker: " + c.manualHint(action)
+	if action == "start" {
+		msg = "Docker no está corriendo y devutils no puede iniciarlo: " + c.manualHint(action)
+	}
 	if detail != "" {
 		msg += " (" + detail + ")"
 	}
@@ -162,7 +169,7 @@ func (c *EngineController) launchDesktop(ctx context.Context) error {
 	var detail string
 	if err := c.Runner.LookPath(); err != nil {
 		if c.GOOS != "linux" {
-			return errors.New("se necesita el CLI de Docker (docker) en el PATH para iniciar Docker Desktop")
+			return fmt.Errorf("no se puede iniciar Docker Desktop: %w", ErrNoDockerCLI)
 		}
 		detail = "no se encontró el CLI de Docker"
 	} else {
