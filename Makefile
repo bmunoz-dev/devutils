@@ -8,9 +8,10 @@ LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 # be built with the same Go as this module (go.mod says 1.27): staticcheck's
 # own go.mod asks for an older toolchain, and one built with it cannot
 # analyze our code. Pinning GOTOOLCHAIN to the active version fixes that.
-# `@latest` works (v0.8.2 when this was written); no version pin is needed.
+# The staticcheck version is pinned too, so `make lint` gives the same
+# result on every machine until it is bumped here on purpose.
 GOVERSION := $(shell go env GOVERSION)
-STATICCHECK := GOTOOLCHAIN=$(GOVERSION) go run honnef.co/go/tools/cmd/staticcheck@latest
+STATICCHECK := GOTOOLCHAIN=$(GOVERSION) go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
 .PHONY: build build-windows test test-integration lint clean
 
