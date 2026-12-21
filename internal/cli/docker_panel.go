@@ -37,6 +37,7 @@ func runPanel(deps Deps, cmd *cobra.Command) error {
 		Svc:            svc,
 		Compose:        comp,
 		Runner:         e.runner,
+		Shell:          e.cfg.UI.Shell,
 		Registry:       reg,
 		ConfigProjects: e.cfg.Compose.Projects,
 		Refresh:        e.cfg.UI.RefreshInterval.Duration,

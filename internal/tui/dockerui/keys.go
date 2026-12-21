@@ -3,6 +3,7 @@ package dockerui
 import (
 	"charm.land/bubbles/v2/key"
 
+	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/tui/components"
 )
 
@@ -18,6 +19,17 @@ type keyMap struct {
 	Tab3        key.Binding
 	Help, Close key.Binding
 	Quit        key.Binding
+
+	// Container actions (containers tab, container row selected).
+	Logs, Inspect, Shell key.Binding
+	Restart, StopStart   key.Binding
+	Remove               key.Binding
+
+	// Inside the logs and inspect views.
+	Back                  key.Binding
+	PageUp, PageDown      key.Binding
+	LogsPause, LogsFilter key.Binding
+	LogsEnd, Reveal       key.Binding
 }
 
 // newKeyMap returns the default bindings with their Spanish help.
@@ -37,6 +49,21 @@ func newKeyMap() keyMap {
 		Help:    b("?", "ayuda", "?"),
 		Close:   b("esc", "cerrar", "esc"),
 		Quit:    b("q", "salir", "q", "ctrl+c"),
+
+		Logs:      b("l", "logs", "l"),
+		Inspect:   b("i", "inspeccionar", "i"),
+		Shell:     b("s", "shell", "s"),
+		Restart:   b("r", "reiniciar", "r"),
+		StopStart: b("x", "detener/iniciar", "x"),
+		Remove:    b("D", "eliminar", "D"),
+
+		Back:       b("esc/q", "volver", "esc", "q"),
+		PageUp:     b("pgup", "página arriba", "pgup"),
+		PageDown:   b("pgdn", "página abajo", "pgdown"),
+		LogsPause:  b("space", "pausar/seguir (logs)", "space"),
+		LogsFilter: b("/", "filtrar (logs)", "/"),
+		LogsEnd:    b("G", "ir al final (logs)", "G"),
+		Reveal:     b("v", "mostrar/ocultar valor (inspección)", "v"),
 	}
 }
 
@@ -46,26 +73,56 @@ func hint(b key.Binding) components.KeyHint {
 	return components.KeyHint{Key: h.Key, Label: h.Desc}
 }
 
+// helpContext says what is selected or open, which decides the hints.
+type helpContext struct {
+	tab       tab
+	onProject bool // a project header that can be folded is selected
+	container *docker.Container
+	logs      bool // logs view open
+	filtering bool // logs filter box open
+	inspect   bool // inspect view open
+	confirm   bool // confirmation open
+}
+
 // shortHelp is the always-visible help bar for the current context.
-func (k keyMap) shortHelp(onProject bool, t tab) []components.KeyHint {
+func (k keyMap) shortHelp(c helpContext) []components.KeyHint {
+	h := func(key, label string) components.KeyHint { return components.KeyHint{Key: key, Label: label} }
+	switch {
+	case c.confirm:
+		return []components.KeyHint{h("s/n", "responder"), h("ctrl+c", "salir")}
+	case c.filtering:
+		return []components.KeyHint{h("enter", "aplicar"), h("esc", "limpiar")}
+	case c.logs:
+		return []components.KeyHint{h("↑/↓", "desplazar"), h("space", "pausa"), h("/", "filtrar"),
+			h("G", "final"), h("esc", "volver")}
+	case c.inspect:
+		return []components.KeyHint{h("↑/↓", "variable"), h("v", "mostrar valor"), h("esc", "volver")}
+	}
 	var hints []components.KeyHint
-	if t == tabContainers {
-		hints = append(hints, components.KeyHint{Key: "↑/↓", Label: "mover"})
-		if onProject {
-			hints = append(hints, components.KeyHint{Key: "enter", Label: "plegar"})
+	if c.tab == tabContainers {
+		hints = append(hints, h("↑/↓", "mover"))
+		if c.onProject {
+			hints = append(hints, h("enter", "plegar"))
+		}
+		if ct := c.container; ct != nil {
+			toggle := "iniciar"
+			if ct.State == docker.StateRunning {
+				toggle = "detener"
+			}
+			hints = append(hints, hint(k.Logs), h("i", "inspeccionar"), hint(k.Shell),
+				hint(k.Restart), h("x", toggle), hint(k.Remove))
 		}
 	}
-	return append(hints,
-		components.KeyHint{Key: "tab", Label: "pestaña"},
-		hint(k.Help),
-		hint(k.Quit),
-	)
+	return append(hints, h("tab", "pestaña"), hint(k.Help), hint(k.Quit))
 }
 
 // fullHelp lists every binding for the "?" overlay.
 func (k keyMap) fullHelp() []key.Binding {
 	return []key.Binding{
 		k.Up, k.Down, k.Toggle, k.NextTab, k.PrevTab,
-		k.Tab1, k.Tab2, k.Tab3, k.Help, k.Close, k.Quit,
+		k.Tab1, k.Tab2, k.Tab3,
+		k.Logs, k.Inspect, k.Shell, k.Restart, k.StopStart, k.Remove,
+		k.LogsPause, k.LogsFilter, k.LogsEnd, k.Reveal, k.Back,
+		k.Help, k.Close, k.Quit,
 	}
 }

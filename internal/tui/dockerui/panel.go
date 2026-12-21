@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/tui"
-	"github.com/bmunoz-dev/devutils/internal/tui/components"
 )
 
 // defaultRefresh is used when Deps.Refresh is not set.
@@ -31,7 +29,8 @@ const defaultRefresh = time.Second
 type Deps struct {
 	Svc     docker.Service
 	Compose docker.Compose // project actions (later tasks)
-	Runner  docker.Runner  // interactive docker CLI commands (later tasks)
+	Runner  docker.Runner  // interactive docker CLI commands (the shell action)
+	Shell   string         // shell for the "s" action; "" picks bash, then sh
 
 	// Registry and ConfigProjects list projects that may be down, so they
 	// still appear in the tree (see docker.DiscoverProjects).
@@ -83,6 +82,12 @@ type Panel struct {
 	showHelp      bool
 	status        status
 
+	// At most one of these is open; it takes over the keyboard (see onKey).
+	modal   *modal       // a confirmation over the tree
+	logs    *logsView    // full-screen logs of one container
+	inspect *inspectView // full-screen detail of one container
+	logGen  uint64       // last log stream generation handed out
+
 	containers []docker.Container
 	loaded     bool // the first list arrived
 	loading    bool // a list request is in flight
@@ -116,6 +121,7 @@ func NewPanel(d Deps) *Panel {
 // Close stops every stats stream and cancels pending engine calls. It is
 // safe to call more than once.
 func (p *Panel) Close() {
+	p.closeLogs()
 	p.stats.stopAll()
 	p.cancel()
 }
@@ -149,15 +155,29 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		p.scrollToCursor()
+		if p.logs != nil {
+			p.resizeLogs()
+			p.refreshLogs()
+		}
 	case tickMsg:
 		return p, tea.Batch(p.tick(), p.reload())
 	case containersLoadedMsg:
 		return p, p.onContainers(msg)
 	case statsMsg:
 		return p, p.stats.handle(msg)
+	case logsOpenedMsg:
+		return p, p.onLogsOpened(msg)
+	case logLinesMsg:
+		return p, p.onLogLines(msg)
+	case inspectLoadedMsg:
+		p.onInspectLoaded(msg)
 	case actionDoneMsg:
 		if msg.err != nil {
-			p.status = status{text: fmt.Sprintf("%s: %v", msg.label, msg.err), err: true}
+			prefix := msg.label
+			if msg.failLabel != "" {
+				prefix = msg.failLabel
+			}
+			p.status = status{text: fmt.Sprintf("%s: %v", prefix, msg.err), err: true}
 		} else {
 			p.status = status{text: msg.label}
 		}
@@ -167,7 +187,15 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		p.onClick(msg)
 	case tea.MouseWheelMsg:
-		if p.tab == tabContainers && !p.showHelp {
+		if p.logs != nil {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				p.logs.vp.ScrollUp(3)
+				p.logs.paused = true
+			case tea.MouseWheelDown:
+				p.logs.vp.ScrollDown(3)
+			}
+		} else if p.tab == tabContainers && !p.showHelp && p.modal == nil && p.inspect == nil {
 			switch msg.Button {
 			case tea.MouseWheelUp:
 				p.move(-1)
@@ -258,6 +286,22 @@ func (p *Panel) scrollToCursor() {
 
 // onKey handles a key press.
 func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
+	// ctrl+c quits from anywhere; a plain q only quits from the tree, since
+	// inside the logs and inspect views it means "back".
+	if k.String() == "ctrl+c" {
+		p.Close()
+		return tea.Quit
+	}
+	// An open modal or full-screen view gets the keys first.
+	switch {
+	case p.modal != nil:
+		return p.onModalKey(k)
+	case p.logs != nil:
+		return p.onLogsKey(k)
+	case p.inspect != nil:
+		p.onInspectKey(k)
+		return nil
+	}
 	switch {
 	case key.Matches(k, p.keys.Quit):
 		p.Close()
@@ -286,13 +330,19 @@ func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
 		p.move(1)
 	case key.Matches(k, p.keys.Toggle):
 		p.toggle()
+	default:
+		// Container actions; project rows ignore them.
+		if r, ok := p.selected(); ok && r.kind == rowContainer {
+			cmd, _ := p.onContainerKey(k, r.container)
+			return cmd
+		}
 	}
 	return nil
 }
 
 // onClick selects a tab or a tree row; a click on a group also toggles it.
 func (p *Panel) onClick(m tea.MouseClickMsg) {
-	if m.Button != tea.MouseLeft {
+	if m.Button != tea.MouseLeft || p.modal != nil || p.logs != nil || p.inspect != nil {
 		return
 	}
 	if m.Y == lineTabs {
@@ -318,144 +368,6 @@ func (p *Panel) onClick(m tea.MouseClickMsg) {
 	if p.rows[idx].kind == rowGroup {
 		p.toggle()
 	}
-}
-
-// ---- layout and rendering ----
-
-// View renders the full screen in the alternate screen, with mouse support.
-func (p *Panel) View() tea.View {
-	v := tea.NewView(p.render())
-	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
-	return v
-}
-
-// helpBar renders the bottom help for the current context.
-func (p *Panel) helpBar() string {
-	r, ok := p.selected()
-	onGroup := ok && r.kind == rowGroup && !r.down()
-	return components.HelpBar(p.keys.shortHelp(onGroup, p.tab), p.width, p.theme)
-}
-
-// bodyHeight is the number of rows left for the body.
-func (p *Panel) bodyHeight() int {
-	helpLines := strings.Count(p.helpBar(), "\n") + 1
-	return max(p.height-bodyTop-1-helpLines, 1)
-}
-
-// paneWidths splits the width: about 40 % for the tree, two columns for the
-// separator and a margin, the rest for the detail pane.
-func (p *Panel) paneWidths() (tree, detail int) {
-	tree = max(p.width*2/5, 1)
-	return tree, max(p.width-tree-2, 0)
-}
-
-func (p *Panel) render() string {
-	t := p.theme
-	lines := []string{
-		padRight(t.Title.Render("devutils · docker"), p.width),
-		p.tabsLine(),
-		t.Border.Render(strings.Repeat("─", p.width)),
-	}
-	switch {
-	case p.showHelp:
-		lines = append(lines, p.fullHelpLines()...)
-	case p.tab == tabContainers:
-		lines = append(lines, p.containersBody()...)
-	default:
-		lines = append(lines, p.placeholderBody()...)
-	}
-	return strings.Join(append(lines, p.statusLine(), p.helpBar()), "\n")
-}
-
-// tabsLine renders " CONTENEDORES   IMÁGENES   LIMPIEZA " with the active
-// tab highlighted. onClick relies on this exact spacing.
-func (p *Panel) tabsLine() string {
-	parts := make([]string, len(tabLabels))
-	for i, label := range tabLabels {
-		style := p.theme.Muted
-		if tab(i) == p.tab {
-			style = p.theme.Selected
-		}
-		parts[i] = style.Render(" " + label + " ")
-	}
-	return padRight(strings.Join(parts, " "), p.width)
-}
-
-// containersBody renders the tree and the detail pane side by side.
-func (p *Panel) containersBody() []string {
-	h := p.bodyHeight()
-	treeW, detailW := p.paneWidths()
-	detail := p.detailLines(detailW)
-	sep := p.theme.Border.Render("│") + " "
-
-	lines := make([]string, h)
-	for i := range lines {
-		var left string
-		switch idx := p.offset + i; {
-		case idx < len(p.rows):
-			left = p.treeLine(p.rows[idx], treeW, idx == p.cursor)
-		case i == 0 && p.loaded:
-			left = padRight(p.theme.Dim.Render("No hay contenedores."), treeW)
-		case i == 0:
-			left = padRight(p.theme.Dim.Render("Cargando…"), treeW)
-		default:
-			left = strings.Repeat(" ", treeW)
-		}
-		right := ""
-		if i < len(detail) {
-			right = detail[i]
-		}
-		lines[i] = left + sep + right
-	}
-	return lines
-}
-
-// placeholderBody fills the tabs that later tasks implement.
-func (p *Panel) placeholderBody() []string {
-	lines := make([]string, p.bodyHeight())
-	lines[0] = p.theme.Dim.Render(fit("Próximamente en esta pestaña.", p.width))
-	return lines
-}
-
-// fullHelpLines is the "?" overlay: every key with its description.
-func (p *Panel) fullHelpLines() []string {
-	t := p.theme
-	lines := []string{t.Title.Render("Ayuda"), ""}
-	for _, b := range p.keys.fullHelp() {
-		h := b.Help()
-		lines = append(lines, fit(fmt.Sprintf("  %-10s %s", h.Key, h.Desc), p.width))
-	}
-	lines = append(lines, "", t.Dim.Render(fit("Ratón: clic para seleccionar, rueda para desplazarse. ? o esc para cerrar.", p.width)))
-	// Exactly the body height: cut what does not fit, pad the rest.
-	h := p.bodyHeight()
-	if len(lines) > h {
-		lines = lines[:h]
-	}
-	for len(lines) < h {
-		lines = append(lines, "")
-	}
-	return lines
-}
-
-// statusLine shows the last message, or a summary of the containers.
-func (p *Panel) statusLine() string {
-	t := p.theme
-	switch {
-	case p.status.err:
-		return t.Danger.Render(fit(p.status.text, p.width))
-	case p.status.text != "":
-		return t.Status.Render(fit(p.status.text, p.width))
-	case !p.loaded:
-		return t.Status.Render(fit("Cargando contenedores…", p.width))
-	}
-	running := 0
-	for _, c := range p.containers {
-		if c.State == docker.StateRunning {
-			running++
-		}
-	}
-	return t.Status.Render(fit(fmt.Sprintf("%d contenedor(es) · %d en ejecución", len(p.containers), running), p.width))
 }
 
 // capitalize upper-cases the first letter of a message, so error texts
