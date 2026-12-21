@@ -201,3 +201,69 @@ func TestProjectFromDir_NoComposeFile(t *testing.T) {
 		t.Fatal("want error for folder without compose file")
 	}
 }
+
+// writeFiles creates the files (name → content) in dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Compose takes COMPOSE_PROJECT_NAME from the folder's .env before anything
+// else; devutils must use the same name or it would drive another project.
+func TestProjectFromDir_NameFromDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		".env":         "# comment\nPOSTGRES_DB=x\nCOMPOSE_PROJECT_NAME = \"Shop_Dev\"\n",
+		"compose.yaml": "name: other\nservices: {}\n",
+	})
+	p, err := ProjectFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "shop_dev" {
+		t.Errorf("name = %q, want shop_dev", p.Name)
+	}
+}
+
+// Without .env, the top-level name: of the compose files wins (the override
+// over the base); indented or commented "name:" lines are not it.
+func TestProjectFromDir_NameFromComposeFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		".env":         "POSTGRES_DB=x\n",
+		"compose.yaml": "# name: commented\nname: 'blog' # the blog\nservices:\n  web:\n    name: nested\n",
+	})
+	p, err := ProjectFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "blog" {
+		t.Errorf("name = %q, want blog", p.Name)
+	}
+
+	writeFiles(t, dir, map[string]string{"compose.override.yaml": "name: blog-dev\n"})
+	if p, _ = ProjectFromDir(dir); p.Name != "blog-dev" {
+		t.Errorf("with override: name = %q, want blog-dev", p.Name)
+	}
+}
+
+// With neither, the folder name is used (sanitized), also when name: uses
+// variables that only Compose can resolve.
+func TestProjectFromDir_NameFallsBackToFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Site")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{"compose.yaml": "name: ${PROJECT}\nservices: {}\n"})
+	p, err := ProjectFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "site" {
+		t.Errorf("name = %q, want site", p.Name)
+	}
+}

@@ -142,7 +142,7 @@ var composeFiles = []struct{ base, override string }{
 
 // ProjectFromDir builds a Project from a folder holding a compose file. The
 // first compose file found is the base; its matching override is added when
-// present. The name is the folder name sanitized the way Compose does it.
+// present. The name is the one Compose would use (see composeProjectName).
 func ProjectFromDir(dir string) (Project, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -158,11 +158,94 @@ func ProjectFromDir(dir string) (Project, error) {
 			files = append(files, override)
 		}
 		return Project{
-			Name: sanitizeProjectName(filepath.Base(abs)), WorkingDir: abs,
+			Name: composeProjectName(abs, files), WorkingDir: abs,
 			ConfigFiles: files, State: ProjectDown,
 		}, nil
 	}
 	return Project{}, fmt.Errorf("no se encontró ningún archivo compose en %s", abs)
+}
+
+// composeProjectName picks the project name the way Compose does when run
+// in dir without -p. devutils always passes -p, so a different name would
+// make Compose create a second, parallel project (with new, empty named
+// volumes) instead of driving the existing one. In order:
+//
+//  1. COMPOSE_PROJECT_NAME in dir/.env;
+//  2. the top-level "name:" of the compose files (a later file, such as
+//     the override, wins over the base);
+//  3. the folder name.
+//
+// Whatever the source, the result is sanitized like Compose does. A value
+// with ${...} variables cannot be resolved here, so it is skipped.
+func composeProjectName(dir string, files []string) string {
+	if name := dotEnvValue(filepath.Join(dir, ".env"), "COMPOSE_PROJECT_NAME"); usableName(name) {
+		return sanitizeProjectName(name)
+	}
+	for i := len(files) - 1; i >= 0; i-- {
+		if name := topLevelName(files[i]); usableName(name) {
+			return sanitizeProjectName(name)
+		}
+	}
+	return sanitizeProjectName(filepath.Base(dir))
+}
+
+// usableName reports whether a name read from a file can be used as is.
+func usableName(name string) bool {
+	return name != "" && !strings.Contains(name, "$") && sanitizeProjectName(name) != ""
+}
+
+// dotEnvValue returns the value of key in a .env file ("" when the file or
+// the key is missing). It understands the common forms: comments, blank
+// lines, "export KEY=value", spaces around "=" and quoted values.
+func dotEnvValue(path, key string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	value := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		if ok && strings.TrimSpace(k) == key {
+			value = unquote(strings.TrimSpace(v)) // the last assignment wins
+		}
+	}
+	return value
+}
+
+// topLevelName returns the top-level "name:" of a compose file, or "".
+//
+// It scans lines instead of parsing YAML: the only line that matters is an
+// unindented "name: value", and a full YAML library would be a large
+// dependency for that. Indented "name:" keys (inside services) and comments
+// are ignored.
+func topLevelName(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "name:")
+		if !ok {
+			continue
+		}
+		if i := strings.Index(rest, " #"); i >= 0 { // trailing comment
+			rest = rest[:i]
+		}
+		return unquote(strings.TrimSpace(rest))
+	}
+	return ""
+}
+
+// unquote removes one pair of matching single or double quotes.
+func unquote(s string) string {
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		return s[1 : len(s)-1]
+	}
+	return s
 }
 
 func fileExists(path string) bool {
