@@ -227,3 +227,40 @@ func TestLogsView_TooLongLineIsReported(t *testing.T) {
 		t.Errorf("bufio.ErrTooLong must not look like a normal end:\n%s", view(p))
 	}
 }
+
+// Log lines come from programs that may write tabs, colors and terminal
+// commands. Tabs become spaces (to the next multiple of 8), colors (SGR)
+// stay, and everything else that could move the cursor or clear the screen
+// goes, so a line can never break the panel's layout.
+func TestCleanLogLine(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"plain", "hello", "hello"},
+		{"tab to next stop", "a\tb", "a       b"},
+		{"tab after a full stop", "12345678\tx", "12345678        x"},
+		{"colors kept, not counted for tabs", "\x1b[31mab\x1b[0m\tc", "\x1b[31mab\x1b[0m      c"},
+		{"clear screen dropped", "x\x1b[2Jy", "xy"},
+		{"cursor move dropped", "\x1b[10;5Hz", "z"},
+		{"OSC title dropped (BEL)", "\x1b]0;title\x07z", "z"},
+		{"OSC dropped (ST)", "\x1b]8;;http://x\x1b\\link", "link"},
+		{"bell, CR and backspace dropped", "be\x07ll\r\b!", "bell!"},
+		{"C1 control dropped", "a\u009bb", "ab"},
+		{"wide runes count double", "日本\tx", "日本    x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cleanLogLine(tt.in); got != tt.want {
+				t.Errorf("cleanLogLine(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLogsView_LinesAreCleaned(t *testing.T) {
+	fake := fixture()
+	fake.LogText = map[string]string{"api1": "\x1b[2Jcol\tumn\n"}
+	p := loadedPanel(t, fake)
+	press(t, p, "l")
+	if len(p.logs.lines) != 1 || p.logs.lines[0] != "col     umn" {
+		t.Errorf("lines = %q", p.logs.lines)
+	}
+}

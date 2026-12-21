@@ -5,11 +5,13 @@ import (
 	"context"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
 )
@@ -101,7 +103,7 @@ func scanLogs(ctx context.Context, r io.Reader, out chan<- string, errc chan<- e
 	sc.Buffer(make([]byte, 0, 64*1024), maxLogLineSize)
 	for sc.Scan() {
 		select {
-		case out <- sc.Text():
+		case out <- cleanLogLine(sc.Text()):
 		case <-ctx.Done():
 			return
 		}
@@ -339,4 +341,77 @@ func (p *Panel) logsBody() []string {
 		lines = append(lines, v.input.View())
 	}
 	return lines
+}
+
+// tabWidth is the distance between tab stops when a log line is expanded.
+const tabWidth = 8
+
+// cleanLogLine makes a log line safe to draw inside the panel. A container
+// writes whatever its program prints, and the terminal would obey it: a tab
+// has no fixed width, "\x1b[2J" clears the screen, "\r" moves the cursor.
+// So tabs become spaces up to the next tab stop, colors (SGR sequences,
+// "\x1b[…m") are kept, and every other control character or escape
+// sequence is dropped.
+func cleanLogLine(s string) string {
+	var b strings.Builder
+	col := 0 // visible column of the output so far, for the tab stops
+	for i := 0; i < len(s); {
+		switch c := s[i]; {
+		case c == '\t':
+			n := tabWidth - col%tabWidth
+			b.WriteString(strings.Repeat(" ", n))
+			col += n
+			i++
+		case c == 0x1b: // ESC starts an escape sequence
+			end, isSGR := escapeEnd(s, i)
+			if isSGR {
+				b.WriteString(s[i:end])
+			}
+			i = end
+		case c < 0x20 || c == 0x7f: // other C0 controls: bell, CR, backspace…
+			i++
+		default:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r < 0x80 || r > 0x9f { // U+0080–U+009F are the C1 controls
+				b.WriteString(s[i : i+size])
+				col += ansi.StringWidth(s[i : i+size])
+			}
+			i += size
+		}
+	}
+	return b.String()
+}
+
+// escapeEnd returns where the escape sequence that starts at s[i] (an ESC)
+// ends, and whether it is an SGR (color/style) sequence. The forms are
+// those of ECMA-48: CSI ("ESC [" parameters, final byte), string
+// sequences such as OSC ("ESC ]" … up to BEL or "ESC \"), and two-byte
+// escapes. An unfinished sequence runs to the end of the line.
+func escapeEnd(s string, i int) (end int, isSGR bool) {
+	if i+1 >= len(s) {
+		return len(s), false
+	}
+	switch s[i+1] {
+	case '[': // CSI: parameter and intermediate bytes, then one final byte
+		j := i + 2
+		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x3f {
+			j++
+		}
+		if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+			return j + 1, s[j] == 'm'
+		}
+		return j, false
+	case ']', 'P', '_', '^', 'X': // OSC, DCS, APC, PM, SOS: strings
+		for j := i + 2; j < len(s); j++ {
+			if s[j] == 0x07 {
+				return j + 1, false
+			}
+			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+				return j + 2, false
+			}
+		}
+		return len(s), false
+	default: // ESC plus one character
+		return i + 2, false
+	}
 }
