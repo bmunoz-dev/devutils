@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
+	"github.com/bmunoz-dev/devutils/internal/config"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
 	"github.com/bmunoz-dev/devutils/internal/output"
 	"github.com/bmunoz-dev/devutils/internal/tui"
@@ -31,8 +32,12 @@ func menuItems() []tui.MenuItem {
 func runMenu(deps Deps, cmd *cobra.Command) error {
 	noColor, _ := cmd.Flags().GetBool("no-color")
 	color := !noColor && output.NewWithEnv(deps.Stdout, deps.Stderr, false, deps.Env).ColorEnabled()
+	theme, err := menuTheme(deps, color)
+	if err != nil {
+		return err
+	}
 	final, err := tea.NewProgram(
-		tui.NewMenu(menuItems(), tui.NewTheme("default", color)),
+		tui.NewMenu(menuItems(), theme),
 		tea.WithContext(cmd.Context()),
 	).Run()
 	switch {
@@ -45,4 +50,14 @@ func runMenu(deps Deps, cmd *cobra.Command) error {
 		return runPanel(deps, cmd)
 	}
 	return nil
+}
+
+// menuTheme builds the theme named by ui.theme in the config, like the
+// panel does, so both screens look the same.
+func menuTheme(deps Deps, color bool) (tui.Theme, error) {
+	cfg, err := config.Load(deps.ConfigPath, deps.Env)
+	if err != nil {
+		return tui.Theme{}, err
+	}
+	return tui.NewTheme(cfg.UI.Theme, color), nil
 }
