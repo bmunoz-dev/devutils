@@ -2,6 +2,7 @@ package dockerui
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -423,20 +424,53 @@ func TestPanel_TabsAndHelp(t *testing.T) {
 
 func TestPanel_ListErrorGoesToStatus(t *testing.T) {
 	fake := fixture()
-	fake.Errs = map[string]error{"ListContainers": errors.New("conexión rechazada")}
+	// The real service already adds the Spanish context to its errors.
+	fake.Errs = map[string]error{"ListContainers": errors.New("no se pudieron listar los contenedores: permiso denegado")}
 	p := newTestPanel(t, fake)
 	drain(t, p, p.Init())
 
-	if l := lineWith(p, "conexión rechazada"); !strings.Contains(l, "No se pudieron listar los contenedores") {
-		t.Errorf("list error should be reported in Spanish in the status line:\n%s", view(p))
+	l := lineWith(p, "permiso denegado")
+	if !strings.Contains(l, "No se pudieron listar los contenedores: permiso denegado") {
+		t.Errorf("list error should be shown as the service reports it:\n%s", view(p))
+	}
+	if n := strings.Count(strings.ToLower(view(p)), "no se pudieron listar"); n != 1 {
+		t.Errorf("the context must appear once, got %d times:\n%s", n, view(p))
 	}
 
 	// The engine answers again: the error goes away and the tree appears.
 	fake.Errs = nil
 	_, cmd := p.Update(tickMsg(time.Now()))
 	drain(t, p, cmd)
-	if strings.Contains(view(p), "conexión rechazada") || !strings.Contains(view(p), "sueltos") {
+	if strings.Contains(view(p), "permiso denegado") || !strings.Contains(view(p), "sueltos") {
 		t.Errorf("a successful reload should clear the error:\n%s", view(p))
+	}
+}
+
+// Docker Desktop turned off while the panel is open: a short Spanish notice,
+// never the dial error, and the panel keeps reloading.
+func TestPanel_EngineDownWhileOpen(t *testing.T) {
+	fake := fixture()
+	p := newTestPanel(t, fake)
+	drain(t, p, p.Init())
+
+	fake.Errs = map[string]error{"ListContainers": fmt.Errorf("no se pudieron listar los contenedores: %w", docker.ErrEngineDown)}
+	_, cmd := p.Update(tickMsg(time.Now()))
+	drain(t, p, cmd)
+	if l := lineWith(p, "reintentando"); !strings.Contains(l, "Docker dejó de responder; reintentando…") {
+		t.Errorf("engine down should be reported as a retry notice:\n%s", view(p))
+	}
+	if strings.Contains(view(p), "no se pudieron listar") {
+		t.Errorf("the notice replaces the wrapped error:\n%s", view(p))
+	}
+
+	_, cmd = p.Update(tickMsg(time.Now()))
+	if cmd == nil {
+		t.Fatal("the panel must keep reloading while the engine is down")
+	}
+	fake.Errs = nil
+	drain(t, p, cmd)
+	if strings.Contains(view(p), "reintentando") {
+		t.Errorf("the notice should clear once the engine answers:\n%s", view(p))
 	}
 }
 

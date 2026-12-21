@@ -8,9 +8,12 @@ package dockerui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -180,7 +183,14 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (p *Panel) onContainers(msg containersLoadedMsg) tea.Cmd {
 	p.loading = false
 	if msg.err != nil {
-		p.status = status{text: "No se pudieron listar los contenedores: " + msg.err.Error(), err: true, fromList: true}
+		// The service's errors already carry Spanish context; show them as
+		// they are. An engine that stopped answering (e.g. Docker Desktop
+		// turned off) gets a short notice: the ticks keep retrying.
+		text := capitalize(msg.err.Error())
+		if errors.Is(msg.err, docker.ErrEngineDown) {
+			text = "Docker dejó de responder; reintentando…"
+		}
+		p.status = status{text: text, err: true, fromList: true}
 		return nil
 	}
 	if p.status.fromList {
@@ -446,4 +456,14 @@ func (p *Panel) statusLine() string {
 		}
 	}
 	return t.Status.Render(fit(fmt.Sprintf("%d contenedor(es) · %d en ejecución", len(p.containers), running), p.width))
+}
+
+// capitalize upper-cases the first letter of a message, so error texts
+// written to be wrapped ("no se pudo…") read as a sentence on their own.
+func capitalize(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }

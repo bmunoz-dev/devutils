@@ -21,6 +21,7 @@ import (
 	"github.com/moby/moby/api/types/jsonstream"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/api/types/volume"
+	"github.com/moby/moby/client"
 )
 
 // This file holds the pure functions that translate Moby SDK structs into
@@ -378,12 +379,24 @@ func writePullProgress(w io.Writer, msgs iter.Seq2[jsonstream.Message, error]) e
 	return nil
 }
 
+// errEngineUnreachable replaces the SDK's English dial errors ("Cannot
+// connect to the Docker daemon at unix://…"). It matches ErrEngineDown.
+var errEngineUnreachable = wrapMsg{ErrEngineDown, "Docker no responde (¿se apagó el motor?)"}
+
 // engineErr adds Spanish context to an SDK error ("no se pudo detener «x»:
 // <cause>"); %w keeps the cause reachable through errors.Is/As. A nil err
 // stays nil so callers can wrap unconditionally.
+//
+// When the engine cannot be reached at all (socket missing, connection
+// refused, Docker Desktop turned off), the cause becomes errEngineUnreachable,
+// so callers can test errors.Is(err, ErrEngineDown) without importing the SDK
+// and users never see the raw dial error.
 func engineErr(err error, format string, a ...any) error {
 	if err == nil {
 		return nil
+	}
+	if client.IsErrConnectionFailed(err) {
+		err = errEngineUnreachable
 	}
 	return fmt.Errorf(format+": %w", append(a, err)...)
 }
