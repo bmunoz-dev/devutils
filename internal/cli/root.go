@@ -73,7 +73,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	})
 	// Cobra's built-in help text is English; replace it with Spanish.
 	root.SetUsageTemplate(usageTemplate)
-	root.SetHelpCommand(&cobra.Command{
+	helpCmd := &cobra.Command{
 		Use:   "help [comando]",
 		Short: "Muestra la ayuda de un comando",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,7 +83,8 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			return target.Help()
 		},
-	})
+	}
+	root.SetHelpCommand(helpCmd)
 
 	pf := root.PersistentFlags()
 	pf.Bool("json", false, "salida en JSON")
@@ -95,6 +96,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 
 	root.AddCommand(newVersionCmd(deps), newCompletionCmd(), newDockerCmd(deps))
 	translateHelpFlags(root)
+	// Cobra adds the help command to the tree only when it executes, so
+	// translateHelpFlags(root) cannot reach it: give it its flag here.
+	translateHelpFlags(helpCmd)
 	return root
 }
 

@@ -26,12 +26,22 @@ func TestEngineStatus_StoppedHuman(t *testing.T) {
 	if err := h.run("docker", "engine", "status"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(h.out.String(), "stopped") {
+	if !strings.HasPrefix(h.out.String(), "detenido\n") {
 		t.Errorf("stdout = %q", h.out)
 	}
 	// status must not try to start anything.
 	if len(h.runner.runs) != 0 {
 		t.Errorf("runs = %v", h.runner.runs)
+	}
+}
+
+func TestEngineStatus_RunningHuman(t *testing.T) {
+	h := newHarness(t)
+	if err := h.run("docker", "engine", "status"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(h.out.String(), "en ejecución\n") {
+		t.Errorf("stdout = %q", h.out)
 	}
 }
 

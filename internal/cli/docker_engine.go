@@ -40,7 +40,7 @@ func newEngineCmd(deps Deps) *cobra.Command {
 					})
 				}
 				out := e.printer.Out()
-				fmt.Fprintln(out, status)
+				fmt.Fprintln(out, engineStatusText(status))
 				fmt.Fprintf(out, "socket: %s\n", e.endpoint.Host)
 				if e.endpoint.ContextName != "" {
 					fmt.Fprintf(out, "contexto: %s\n", e.endpoint.ContextName)
@@ -89,4 +89,13 @@ func newEngineCmd(deps Deps) *cobra.Command {
 		},
 	)
 	return cmd
+}
+
+// engineStatusText translates the engine state for humans (JSON keeps the
+// raw value).
+func engineStatusText(s docker.EngineStatus) string {
+	if s == docker.EngineRunning {
+		return "en ejecución"
+	}
+	return "detenido"
 }

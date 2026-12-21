@@ -99,3 +99,17 @@ func TestRoot_HelpIsSpanish(t *testing.T) {
 		}
 	}
 }
+
+// The custom help command needs a Spanish -h too: Cobra would add "help for help".
+func TestRoot_HelpCommandHelpIsSpanish(t *testing.T) {
+	for _, args := range [][]string{{"help", "--help"}, {"help", "help"}} {
+		deps, out, _ := testDeps()
+		if err := execute(context.Background(), deps, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		help := out.String()
+		if strings.Contains(help, "help for") || !strings.Contains(help, "muestra la ayuda") {
+			t.Errorf("%v:\n%s", args, help)
+		}
+	}
+}
