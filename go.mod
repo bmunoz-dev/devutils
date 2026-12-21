@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/docker/go-units v0.5.0
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/term v0.49.0
 )
