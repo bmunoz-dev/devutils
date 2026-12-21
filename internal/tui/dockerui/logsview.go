@@ -46,8 +46,15 @@ type logsView struct {
 type logsOpenedMsg struct {
 	gen    uint64
 	reader io.ReadCloser
-	lines  <-chan string
+	src    *logSource
 	err    error
+}
+
+// logSource is what the scanner goroutine produces: the lines, and, once
+// lines is closed, the error that ended the stream (nil for a normal end).
+type logSource struct {
+	lines <-chan string
+	err   <-chan error // buffered; written before lines is closed
 }
 
 // logLinesMsg delivers a batch of lines of the stream with generation gen.
@@ -57,7 +64,8 @@ type logLinesMsg struct {
 	gen   uint64
 	lines []string
 	done  bool
-	src   <-chan string
+	err   error // why the stream ended, when it was not a normal end
+	src   *logSource
 }
 
 // openLogs switches to the logs view and starts following the container.
@@ -77,15 +85,17 @@ func (p *Panel) openLogs(c docker.Container) tea.Cmd {
 		if err != nil {
 			return logsOpenedMsg{gen: gen, err: err}
 		}
-		out := make(chan string)
-		go scanLogs(ctx, rd, out)
-		return logsOpenedMsg{gen: gen, reader: rd, lines: out}
+		lines, errc := make(chan string), make(chan error, 1)
+		go scanLogs(ctx, rd, lines, errc)
+		return logsOpenedMsg{gen: gen, reader: rd, src: &logSource{lines: lines, err: errc}}
 	}
 }
 
 // scanLogs sends each line of r to out until r ends or ctx is cancelled,
-// then closes out. Closing r (done by closeLogs) unblocks a pending Scan.
-func scanLogs(ctx context.Context, r io.Reader, out chan<- string) {
+// then closes out. A read error (a line over the buffer limit, a dropped
+// connection) goes to errc first, unless it is only the cancellation that
+// closeLogs causes. Closing r unblocks a pending Scan.
+func scanLogs(ctx context.Context, r io.Reader, out chan<- string, errc chan<- error) {
 	defer close(out)
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), maxLogLineSize)
@@ -96,28 +106,31 @@ func scanLogs(ctx context.Context, r io.Reader, out chan<- string) {
 			return
 		}
 	}
+	if err := sc.Err(); err != nil && ctx.Err() == nil {
+		errc <- err
+	}
 }
 
 // readLogs waits for a line and collects whatever else is already queued,
 // so a busy container does not cost one message per line.
-func readLogs(ctx context.Context, gen uint64, src <-chan string) tea.Cmd {
+func readLogs(ctx context.Context, gen uint64, src *logSource) tea.Cmd {
 	return func() tea.Msg {
 		var first string
 		var ok bool
 		select {
-		case first, ok = <-src:
+		case first, ok = <-src.lines:
 		case <-ctx.Done():
 			return logLinesMsg{gen: gen, done: true}
 		}
 		if !ok {
-			return logLinesMsg{gen: gen, done: true}
+			return logLinesMsg{gen: gen, done: true, err: src.failure()}
 		}
 		batch := []string{first}
 		for len(batch) < logBatchSize {
 			select {
-			case l, ok := <-src:
+			case l, ok := <-src.lines:
 				if !ok {
-					return logLinesMsg{gen: gen, lines: batch, done: true}
+					return logLinesMsg{gen: gen, lines: batch, done: true, err: src.failure()}
 				}
 				batch = append(batch, l)
 			default:
@@ -125,6 +138,17 @@ func readLogs(ctx context.Context, gen uint64, src <-chan string) tea.Cmd {
 			}
 		}
 		return logLinesMsg{gen: gen, lines: batch, src: src}
+	}
+}
+
+// failure returns the error that ended the stream, if any. Call it only
+// after lines is closed.
+func (s *logSource) failure() error {
+	select {
+	case err := <-s.err:
+		return err
+	default:
+		return nil
 	}
 }
 
@@ -143,11 +167,11 @@ func (p *Panel) onLogsOpened(msg logsOpenedMsg) tea.Cmd {
 		return nil
 	}
 	p.logs.reader = msg.reader
-	return p.readLogs(msg.lines)
+	return p.readLogs(msg.src)
 }
 
 // readLogs is the command that reads the next batch of the current stream.
-func (p *Panel) readLogs(src <-chan string) tea.Cmd {
+func (p *Panel) readLogs(src *logSource) tea.Cmd {
 	return readLogs(p.logs.ctx, p.logs.gen, src)
 }
 
@@ -163,6 +187,9 @@ func (p *Panel) onLogLines(msg logLinesMsg) tea.Cmd {
 	}
 	if msg.done {
 		v.ended = true
+		if msg.err != nil {
+			p.status = status{text: "Se interrumpió la lectura de los logs: " + msg.err.Error(), err: true}
+		}
 	}
 	p.refreshLogs()
 	if msg.done {

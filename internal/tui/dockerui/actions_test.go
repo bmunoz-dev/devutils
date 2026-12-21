@@ -3,6 +3,8 @@ package dockerui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"io"
 	"os/exec"
 	"reflect"
@@ -285,5 +287,36 @@ func TestQuit_CtrlCWorksInModes(t *testing.T) {
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Errorf("want tea.QuitMsg, got %T", cmd())
+	}
+}
+
+func TestInspect_PagingReachesEndAndClipsLines(t *testing.T) {
+	fake := fixture()
+	env := make([]docker.EnvVar, 40)
+	for i := range env {
+		env[i] = docker.EnvVar{Key: fmt.Sprintf("VAR_%02d", i), Value: "v"}
+	}
+	env[0].Value = strings.Repeat("/usr/local/bin:", 20) // PATH-like, far wider than 60
+	fake.Details = map[string]docker.ContainerDetail{"api1": {
+		Container: fake.Containers[0], Env: env, Networks: []string{"net"},
+		Command: strings.Repeat("node --flag ", 20),
+	}}
+	p := loadedPanel(t, fake)
+	p.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	press(t, p, "i")
+	for i := 0; i < 20 && !strings.Contains(view(p), "Comando"); i++ {
+		press(t, p, "pgdown")
+		lines := strings.Split(view(p), "\n")
+		if len(lines) > 12 {
+			t.Fatalf("view has %d lines, window is 12", len(lines))
+		}
+		for _, l := range lines {
+			if w := ansi.StringWidth(l); w > 60 {
+				t.Fatalf("line %q is %d cells wide", l, w)
+			}
+		}
+	}
+	if !strings.Contains(view(p), "Comando") {
+		t.Errorf("paging down should reach the last section:\n%s", view(p))
 	}
 }

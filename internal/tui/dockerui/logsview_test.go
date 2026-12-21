@@ -2,6 +2,7 @@ package dockerui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"errors"
 	"github.com/charmbracelet/x/ansi"
 	"io"
 	"strings"
@@ -182,4 +183,47 @@ func TestModes_RenderFitsWindow(t *testing.T) {
 	})
 	t.Run("inspect", func(t *testing.T) { p := setup(t); press(t, p, "i"); check(t, p) })
 	t.Run("confirm", func(t *testing.T) { p := setup(t); press(t, p, "D"); check(t, p) })
+}
+
+// failingReader returns its text and then an error, like a dropped connection.
+type failingReader struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failingReader) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if err == io.EOF {
+		return n, f.err
+	}
+	return n, err
+}
+func (f *failingReader) Close() error { return nil }
+
+type failingSvc struct{ *dockertest.Fake }
+
+func (s failingSvc) Logs(context.Context, string, docker.LogOptions) (io.ReadCloser, error) {
+	return &failingReader{r: strings.NewReader("one\ntwo\n"), err: errors.New("conexión cortada")}, nil
+}
+
+func TestLogsView_ReadErrorIsReported(t *testing.T) {
+	p := NewPanel(Deps{Svc: failingSvc{logsFixture()}, Refresh: 1, Theme: newTestPanel(t, logsFixture()).theme})
+	t.Cleanup(p.Close)
+	drain(t, p, p.Init())
+	selectContainer(t, p, "nexus_soft-api-1")
+	press(t, p, "l")
+	out := view(p)
+	if !strings.Contains(out, "two") || !strings.Contains(out, "Se interrumpió la lectura de los logs: conexión cortada") {
+		t.Errorf("a read error should reach the status line after the lines:\n%s", out)
+	}
+}
+
+func TestLogsView_TooLongLineIsReported(t *testing.T) {
+	fake := logsFixture()
+	fake.LogText = map[string]string{"api1": "ok\n" + strings.Repeat("x", maxLogLineSize+10) + "\n"}
+	p := loadedPanel(t, fake)
+	press(t, p, "l")
+	if !strings.Contains(view(p), "Se interrumpió la lectura") {
+		t.Errorf("bufio.ErrTooLong must not look like a normal end:\n%s", view(p))
+	}
 }
