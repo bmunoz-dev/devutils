@@ -1,0 +1,260 @@
+package docker
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Default timings for starting the engine.
+const (
+	defaultStartTimeout = 90 * time.Second
+	defaultPollEvery    = time.Second
+	// pingTimeout bounds a single Ping so a hanging socket cannot stall the wait.
+	pingTimeout = 3 * time.Second
+)
+
+var (
+	// ErrEngineDown means the Docker engine does not answer.
+	ErrEngineDown = errors.New("Docker no está corriendo")
+	// ErrNeedsManualStart means devutils cannot start or stop the engine by
+	// itself; the error message carries the command the user should run.
+	ErrNeedsManualStart = errors.New("Docker debe gestionarse manualmente")
+)
+
+// EngineStatus is the state reported by EngineController.Status.
+type EngineStatus string
+
+// Possible engine states. EngineUnknown is reserved for callers that cannot
+// tell (Status itself only reports running or stopped).
+const (
+	EngineRunning EngineStatus = "running"
+	EngineStopped EngineStatus = "stopped"
+	EngineUnknown EngineStatus = "unknown"
+)
+
+// EngineController starts, stops and checks the Docker engine, autostarting
+// Docker Desktop when needed.
+type EngineController struct {
+	Endpoint  Endpoint
+	Runner    Runner
+	Pinger    interface{ Ping(context.Context) error }
+	GOOS      string           // runtime.GOOS; injected for tests
+	Timeout   time.Duration    // total time to start and wait; 0 means 90s
+	PollEvery time.Duration    // interval between pings while waiting; 0 means 1s
+	Progress  func(msg string) // optional; CLI writes to stderr, TUI shows it in the spinner
+}
+
+func (c *EngineController) progress(msg string) {
+	if c.Progress != nil {
+		c.Progress(msg)
+	}
+}
+
+func (c *EngineController) timeout() time.Duration {
+	if c.Timeout <= 0 {
+		return defaultStartTimeout
+	}
+	return c.Timeout
+}
+
+func (c *EngineController) pollEvery() time.Duration {
+	if c.PollEvery <= 0 {
+		return defaultPollEvery
+	}
+	return c.PollEvery
+}
+
+// ping runs one Ping with its own short deadline.
+func (c *EngineController) ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	return c.Pinger.Ping(ctx)
+}
+
+// Status reports "running" when the engine answers a ping and "stopped"
+// otherwise. We do not try to tell "stopped" from "unreachable for another
+// reason": for the user both mean "devutils cannot use Docker right now".
+func (c *EngineController) Status(ctx context.Context) EngineStatus {
+	if c.ping(ctx) == nil {
+		return EngineRunning
+	}
+	return EngineStopped
+}
+
+// desktopManaged reports whether `docker desktop start/stop` is the way to
+// control this engine. On Windows Docker Desktop also serves the default
+// docker_engine pipe, so a non-Desktop endpoint there is still worth trying.
+func (c *EngineController) desktopManaged() bool {
+	return c.Endpoint.IsDesktop || c.GOOS == "windows"
+}
+
+// manualHint is the Spanish instruction for starting or stopping the engine
+// by hand. action is "start" or "stop".
+func (c *EngineController) manualHint(action string) string {
+	if c.GOOS == "windows" {
+		if action == "stop" {
+			return "Cierra Docker Desktop"
+		}
+		return "Inicia Docker Desktop"
+	}
+	return "Ejecuta: sudo systemctl " + action + " docker"
+}
+
+func (c *EngineController) needsManual(action, detail string) error {
+	msg := fmt.Sprintf("%v. %s", ErrNeedsManualStart, c.manualHint(action))
+	if detail != "" {
+		msg += " (" + detail + ")"
+	}
+	return wrapMsg{ErrNeedsManualStart, msg}
+}
+
+// wrapMsg is an error with a custom message that still matches a sentinel
+// through errors.Is.
+type wrapMsg struct {
+	sentinel error
+	msg      string
+}
+
+func (e wrapMsg) Error() string { return e.msg }
+func (e wrapMsg) Unwrap() error { return e.sentinel }
+
+// EnsureRunning returns nil once the engine answers. If it is down and
+// autostart is true it tries Start; otherwise it fails with ErrEngineDown and
+// the command to start it.
+func (c *EngineController) EnsureRunning(ctx context.Context, autostart bool) error {
+	if c.ping(ctx) == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !autostart {
+		return wrapMsg{ErrEngineDown, ErrEngineDown.Error() + ". Inícialo con: devutils docker engine start"}
+	}
+	return c.Start(ctx)
+}
+
+// Start launches Docker Desktop and waits until the engine answers, at most
+// Timeout. It never runs sudo.
+func (c *EngineController) Start(ctx context.Context) error {
+	if !c.desktopManaged() {
+		return c.needsManual("start", "")
+	}
+
+	// One deadline for launching plus waiting.
+	total := c.timeout()
+	ctx, cancel := context.WithTimeout(ctx, total)
+	defer cancel()
+
+	c.progress("Iniciando Docker Desktop…")
+	if err := c.launchDesktop(ctx); err != nil {
+		return err
+	}
+	return c.waitUntilUp(ctx, total)
+}
+
+// launchDesktop runs `docker desktop start --detach`, falling back to the
+// systemd user unit on Linux.
+func (c *EngineController) launchDesktop(ctx context.Context) error {
+	var detail string
+	if err := c.Runner.LookPath(); err != nil {
+		if c.GOOS != "linux" {
+			return errors.New("se necesita el CLI de Docker (docker) en el PATH para iniciar Docker Desktop")
+		}
+		detail = "no se encontró el CLI de Docker"
+	} else {
+		var out bytes.Buffer
+		err := c.Runner.Run(ctx, "", []string{"desktop", "start", "--detach"}, &out, &out)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return c.ctxError(ctx)
+		}
+		detail = fmt.Sprintf("docker desktop start falló: %v", err)
+		if excerpt := excerpt(out.String()); excerpt != "" {
+			detail += ": " + excerpt
+		}
+	}
+
+	if c.GOOS != "linux" {
+		return c.needsManual("start", detail)
+	}
+	if err := c.Runner.RunRaw(ctx, "systemctl", "--user", "start", "docker-desktop"); err != nil {
+		if ctx.Err() != nil {
+			return c.ctxError(ctx)
+		}
+		return c.needsManual("start", detail+"; systemctl --user start docker-desktop falló: "+err.Error())
+	}
+	return nil
+}
+
+// waitUntilUp polls Ping until it succeeds, ctx is canceled, or the deadline
+// passes.
+func (c *EngineController) waitUntilUp(ctx context.Context, total time.Duration) error {
+	begin := time.Now()
+	tick := time.NewTicker(c.pollEvery())
+	defer tick.Stop()
+	for {
+		if c.ping(ctx) == nil {
+			c.progress("Docker listo")
+			return nil
+		}
+		if ctx.Err() != nil {
+			return c.ctxError(ctx)
+		}
+		c.progress(fmt.Sprintf("Esperando al motor de Docker… (%ds)", int(time.Since(begin).Seconds())))
+		select {
+		case <-ctx.Done():
+			return c.ctxError(ctx)
+		case <-tick.C:
+		}
+	}
+}
+
+// ctxError turns a finished start context into the right error: the caller's
+// cancellation passes through (so Ctrl+C maps to exit 130); our own deadline
+// becomes ErrEngineDown. The deadline error is recognised by DeadlineExceeded.
+func (c *EngineController) ctxError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return wrapMsg{ErrEngineDown, fmt.Sprintf(
+			"%v: no respondió tras esperar %d s", ErrEngineDown, int(c.timeout().Seconds()))}
+	}
+	return ctx.Err()
+}
+
+// Stop shuts Docker Desktop down. Native engines must be stopped by the user.
+func (c *EngineController) Stop(ctx context.Context) error {
+	if !c.desktopManaged() {
+		return c.needsManual("stop", "")
+	}
+	if err := c.Runner.LookPath(); err != nil {
+		return errors.New("se necesita el CLI de Docker (docker) en el PATH para detener Docker Desktop")
+	}
+	var out bytes.Buffer
+	if err := c.Runner.Run(ctx, "", []string{"desktop", "stop"}, &out, &out); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		msg := fmt.Sprintf("no se pudo detener Docker Desktop: %v", err)
+		if e := excerpt(out.String()); e != "" {
+			msg += ": " + e
+		}
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// excerpt trims command output to something that fits in an error message.
+func excerpt(s string) string {
+	s = strings.TrimSpace(s)
+	const max = 300
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
+}
