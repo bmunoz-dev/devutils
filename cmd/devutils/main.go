@@ -6,8 +6,13 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"runtime"
+
+	"golang.org/x/term"
 
 	"github.com/bmunoz-dev/devutils/internal/cli"
+	"github.com/bmunoz-dev/devutils/internal/config"
+	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
 )
 
@@ -19,12 +24,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	// A config path error just means "use the defaults".
+	configPath, _ := config.DefaultPath()
+
 	err := cli.Execute(ctx, cli.Deps{
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 		Stdin:   os.Stdin,
 		Env:     os.Getenv,
 		Version: version,
+		// NewService stays nil until the Moby adapter exists; docker
+		// commands say so instead of failing obscurely.
+		NewRunner: docker.NewExecRunner,
+		ResolveEP: func() (docker.Endpoint, error) {
+			return docker.ResolveEndpoint(os.Getenv, docker.DefaultDockerConfigDir(os.Getenv), runtime.GOOS)
+		},
+		IsTTY: func() bool {
+			return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+		},
+		ConfigPath: configPath,
 	})
 	stop() // os.Exit skips deferred calls
 	os.Exit(exitcode.Code(err))

@@ -1,0 +1,4 @@
+NOMBRE  PROYECTO  ESTADO                 IMAGEN       PUERTOS
+api     shop      Up 3 minutes           app:1        8080->80/tcp
+db      shop      Up 3 minutes           postgres:16  -
+old     -         Exited (0) 2 days ago  busybox      -

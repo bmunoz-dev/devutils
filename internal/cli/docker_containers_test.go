@@ -1,0 +1,260 @@
+package cli
+
+import (
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/bmunoz-dev/devutils/internal/docker"
+	"github.com/bmunoz-dev/devutils/internal/exitcode"
+)
+
+func TestPs_Human(t *testing.T) {
+	h := newHarness(t)
+	if err := h.run("docker", "ps", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	assertGolden(t, "ps", h.out.String())
+}
+
+func TestPs_JSON(t *testing.T) {
+	h := newHarness(t)
+	if err := h.run("docker", "ps", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var got []docker.Container
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, h.out)
+	}
+	if len(got) != 2 || got[0].Name != "api" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPs_JSONEmptyIsArray(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Containers = nil
+	if err := h.run("docker", "ps", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(h.out.String()); got != "[]" {
+		t.Errorf("stdout = %q, want []", got)
+	}
+}
+
+// Review focus 3: autostart progress must never pollute stdout.
+func TestPs_JSONStdoutClean(t *testing.T) {
+	h := newHarness(t)
+	h.svc.PingFailures = 2
+	if err := h.run("docker", "ps", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var got []docker.Container
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%q", err, h.out)
+	}
+	if !strings.Contains(h.errBuf.String(), "Iniciando Docker Desktop") {
+		t.Errorf("progress missing from stderr: %q", h.errBuf)
+	}
+	if len(h.runner.runs) != 1 {
+		t.Errorf("runner.Run calls = %v, want one `docker desktop start`", h.runner.runs)
+	}
+}
+
+func TestPs_QuietSuppressesProgress(t *testing.T) {
+	h := newHarness(t)
+	h.svc.PingFailures = 2
+	if err := h.run("docker", "ps", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if h.errBuf.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", h.errBuf)
+	}
+}
+
+// Review focus 1: Docker off and no autostart → Spanish message, exit 1.
+func TestPs_EngineDownNoStart(t *testing.T) {
+	h := newHarness(t)
+	h.svc.PingFailures = 100
+	err := h.run("docker", "ps", "--no-start")
+	if exitcode.Code(err) != 1 {
+		t.Fatalf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+	msg := h.errBuf.String()
+	for _, want := range []string{"Docker no está corriendo", "devutils docker engine start"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("stderr %q lacks %q", msg, want)
+		}
+	}
+	if len(h.runner.runs) != 0 {
+		t.Errorf("--no-start must not run anything, got %v", h.runner.runs)
+	}
+}
+
+func TestDocker_BackendUnavailable(t *testing.T) {
+	h := newHarness(t)
+	h.deps.NewService = nil
+	err := h.run("docker", "ps")
+	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "aún no está disponible") {
+		t.Errorf("err = %v (code %d)", err, exitcode.Code(err))
+	}
+}
+
+func TestStop_Partial(t *testing.T) {
+	h := newHarness(t)
+	if err := h.run("docker", "stop", "ap"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.svc.CallLog(); len(got) != 1 || got[0] != "StopContainer aaa111" {
+		t.Errorf("calls = %v", got)
+	}
+	if !strings.Contains(h.errBuf.String(), "✓ detenido api") {
+		t.Errorf("stderr = %q", h.errBuf)
+	}
+}
+
+// Review focus 2: never act on the first of several matches without a TTY.
+func TestStop_AmbiguousNoTTY(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Containers = append(h.svc.Containers, docker.Container{ID: "ddd444", Name: "api-worker", State: docker.StateRunning})
+	err := h.run("docker", "stop", "ap")
+	if exitcode.Code(err) != 2 {
+		t.Fatalf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+	for _, name := range []string{"api", "api-worker"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("message %q lacks %q", err, name)
+		}
+	}
+	if len(h.svc.CallLog()) != 0 {
+		t.Errorf("calls = %v, want none", h.svc.CallLog())
+	}
+}
+
+func TestStop_NoMatchIsUsageError(t *testing.T) {
+	h := newHarness(t)
+	err := h.run("docker", "stop", "zzz")
+	if exitcode.Code(err) != 2 {
+		t.Errorf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+}
+
+func TestStartRestart(t *testing.T) {
+	h := newHarness(t)
+	if err := h.run("docker", "start", "old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("docker", "restart", "db", "api"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"StartContainer ccc333", "RestartContainer bbb222", "RestartContainer aaa111"}
+	if got := h.svc.CallLog(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+}
+
+func TestRm_NoTTYWithoutYes(t *testing.T) {
+	h := newHarness(t)
+	err := h.run("docker", "rm", "old")
+	if exitcode.Code(err) != 2 || !strings.Contains(err.Error(), "añade --yes") {
+		t.Fatalf("err = %v (code %d)", err, exitcode.Code(err))
+	}
+	if len(h.svc.CallLog()) != 0 {
+		t.Errorf("calls = %v, want none", h.svc.CallLog())
+	}
+	if !strings.Contains(h.errBuf.String(), "old") {
+		t.Errorf("names should be listed before confirming: %q", h.errBuf)
+	}
+
+	h.errBuf.Reset()
+	if err := h.run("docker", "rm", "old", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.svc.CallLog(); len(got) != 1 || got[0] != "RemoveContainer ccc333" {
+		t.Errorf("calls = %v", got)
+	}
+	if !strings.Contains(h.errBuf.String(), "✓ eliminado old") {
+		t.Errorf("stderr = %q", h.errBuf)
+	}
+}
+
+func TestLogs_Grep(t *testing.T) {
+	h := newHarness(t)
+	h.svc.LogText = map[string]string{"aaa111": "a\nERROR x\nb\n"}
+	if err := h.run("docker", "logs", "api", "--grep", "error"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.out.String(); got != "ERROR x\n" {
+		t.Errorf("stdout = %q", got)
+	}
+}
+
+func TestStats_Human(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Stats = map[string][]docker.StatsSample{
+		"aaa111": {{CPUPercent: 12.34, CPUAvailable: true, MemUsage: 300 << 20, MemLimit: 1 << 30, MemAvailable: true, NetRxBytes: 2048, NetTxBytes: 1024}},
+		"bbb222": {{}}, // nothing available → n/d
+	}
+	if err := h.run("docker", "stats"); err != nil {
+		t.Fatal(err)
+	}
+	assertGolden(t, "stats", h.out.String())
+}
+
+func TestStats_JSON(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Stats = map[string][]docker.StatsSample{"aaa111": {{CPUPercent: 5, CPUAvailable: true}}}
+	if err := h.run("docker", "stats", "api", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["name"] != "api" || got[0]["cpu_percent"] != 5.0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestShell_RequiresTTY(t *testing.T) {
+	h := newHarness(t)
+	err := h.run("docker", "shell", "api")
+	if exitcode.Code(err) != 2 {
+		t.Errorf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+	if len(h.runner.commands) != 0 {
+		t.Errorf("commands = %v", h.runner.commands)
+	}
+}
+
+func TestShell_FallsBackToSh(t *testing.T) {
+	h := newHarness(t)
+	h.deps.IsTTY = func() bool { return true }
+	h.runner.commandFn = func(args []string) *exec.Cmd {
+		if args[len(args)-1] == "bash" {
+			return exec.Command("sh", "-c", "exit 127")
+		}
+		return exec.Command("true")
+	}
+	if err := h.run("docker", "shell", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runner.commands) != 2 {
+		t.Fatalf("commands = %v", h.runner.commands)
+	}
+	want := "exec -it aaa111 sh"
+	if got := strings.Join(h.runner.commands[1], " "); got != want {
+		t.Errorf("second command = %q, want %q", got, want)
+	}
+}
+
+func TestShell_NoDockerCLI(t *testing.T) {
+	h := newHarness(t)
+	h.deps.IsTTY = func() bool { return true }
+	h.runner.lookErr = docker.ErrNoDockerCLI
+	err := h.run("docker", "shell", "api")
+	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "docker") {
+		t.Errorf("err = %v (code %d)", err, exitcode.Code(err))
+	}
+}

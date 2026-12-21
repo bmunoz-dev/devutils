@@ -6,19 +6,40 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
 )
 
 // Deps groups everything commands need from the outside world, so tests can
-// replace it. Later tasks add more fields.
+// replace it. main fills it with real implementations; tests inject fakes.
 type Deps struct {
 	Stdout, Stderr io.Writer
 	Stdin          io.Reader
 	Env            func(string) string
 	Version        string
+
+	// NewService connects to the engine at ep. While it is nil the docker
+	// commands report that the backend is not available yet.
+	NewService func(ep docker.Endpoint) (docker.Service, error)
+	// NewRunner returns the runner for the docker CLI bound to ep.
+	NewRunner func(ep docker.Endpoint) docker.Runner
+	// ResolveEP decides which engine socket to use.
+	ResolveEP func() (docker.Endpoint, error)
+	// IsTTY reports whether stdin and stdout are an interactive terminal.
+	IsTTY func() bool
+	// ConfigPath is the config file to load; a missing file means defaults.
+	ConfigPath string
+	// RegistryPath is the Compose project registry; empty means docker.DefaultRegistryPath.
+	RegistryPath string
+	// GOOS overrides runtime.GOOS (empty means the real one); tests use it.
+	GOOS string
+	// EngineTimeout and EnginePollEvery tune the engine autostart wait;
+	// zero means the defaults (90 s and 1 s). Tests make them tiny.
+	EngineTimeout, EnginePollEvery time.Duration
 }
 
 // NewRootCmd builds the root command and its subcommands.
@@ -67,7 +88,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	pf.BoolP("yes", "y", false, "responde sí a las confirmaciones")
 	pf.Bool("no-start", false, "no arranca el motor de Docker si está apagado")
 
-	root.AddCommand(newVersionCmd(deps), newCompletionCmd())
+	root.AddCommand(newVersionCmd(deps), newCompletionCmd(), newDockerCmd(deps))
 	translateHelpFlags(root)
 	return root
 }
