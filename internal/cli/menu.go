@@ -31,7 +31,7 @@ func menuItems() []tui.MenuItem {
 // without choosing anything is not an error.
 func runMenu(deps Deps, cmd *cobra.Command) error {
 	noColor, _ := cmd.Flags().GetBool("no-color")
-	color := !noColor && output.NewWithEnv(deps.Stdout, deps.Stderr, false, deps.Env).ColorEnabled()
+	color := !noColor && output.NewWithEnv(deps.Stdout, deps.Stderr, deps.Env).ColorEnabled()
 	theme, err := menuTheme(deps, color)
 	if err != nil {
 		return err

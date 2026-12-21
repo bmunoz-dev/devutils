@@ -14,39 +14,21 @@ import (
 	"golang.org/x/term"
 )
 
-// Mode selects how results are rendered.
-type Mode int
-
-const (
-	// ModeHuman renders tables and text for people.
-	ModeHuman Mode = iota
-	// ModeJSON renders machine-readable JSON.
-	ModeJSON
-)
-
 // Printer writes results to stdout and messages to stderr.
 type Printer struct {
 	stdout, stderr io.Writer
-	mode           Mode
 	env            func(string) string
 }
 
 // New creates a Printer that reads the process environment.
-func New(stdout, stderr io.Writer, json bool) *Printer {
-	return NewWithEnv(stdout, stderr, json, os.Getenv)
+func New(stdout, stderr io.Writer) *Printer {
+	return NewWithEnv(stdout, stderr, os.Getenv)
 }
 
 // NewWithEnv is like New but with an injectable environment lookup (for tests).
-func NewWithEnv(stdout, stderr io.Writer, json bool, env func(string) string) *Printer {
-	mode := ModeHuman
-	if json {
-		mode = ModeJSON
-	}
-	return &Printer{stdout: stdout, stderr: stderr, mode: mode, env: env}
+func NewWithEnv(stdout, stderr io.Writer, env func(string) string) *Printer {
+	return &Printer{stdout: stdout, stderr: stderr, env: env}
 }
-
-// Mode returns the active output mode.
-func (p *Printer) Mode() Mode { return p.mode }
 
 // Out returns the stdout writer.
 func (p *Printer) Out() io.Writer { return p.stdout }

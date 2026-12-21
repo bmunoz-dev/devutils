@@ -22,7 +22,7 @@ func TestPrinter_ColorDetection(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := NewWithEnv(&bytes.Buffer{}, &bytes.Buffer{}, false, envFrom(tt.env))
+			p := NewWithEnv(&bytes.Buffer{}, &bytes.Buffer{}, envFrom(tt.env))
 			if got := p.ColorEnabled(); got != tt.want {
 				t.Errorf("ColorEnabled() = %v, want %v", got, tt.want)
 			}
@@ -32,7 +32,7 @@ func TestPrinter_ColorDetection(t *testing.T) {
 
 func TestPrinter_InfoGoesToStderr(t *testing.T) {
 	var out, errBuf bytes.Buffer
-	p := New(&out, &errBuf, false)
+	p := New(&out, &errBuf)
 	p.Infof("hola")
 	if out.Len() != 0 {
 		t.Errorf("stdout = %q, want empty", out.String())
@@ -44,7 +44,7 @@ func TestPrinter_InfoGoesToStderr(t *testing.T) {
 
 func TestPrinter_JSON(t *testing.T) {
 	var out bytes.Buffer
-	p := New(&out, &bytes.Buffer{}, true)
+	p := New(&out, &bytes.Buffer{})
 	if err := p.JSON(map[string]int{"a": 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestPrinter_JSON(t *testing.T) {
 
 func TestPrinter_Table(t *testing.T) {
 	var out bytes.Buffer
-	p := New(&out, &bytes.Buffer{}, false)
+	p := New(&out, &bytes.Buffer{})
 	p.Table([]string{"NOMBRE", "ESTADO"}, [][]string{{"web", "up"}, {"db", "exited"}})
 	want := "NOMBRE  ESTADO\nweb     up\ndb      exited\n"
 	if out.String() != want {

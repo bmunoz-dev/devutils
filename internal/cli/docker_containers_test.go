@@ -93,15 +93,6 @@ func TestPs_EngineDownNoStart(t *testing.T) {
 	}
 }
 
-func TestDocker_BackendUnavailable(t *testing.T) {
-	h := newHarness(t)
-	h.deps.NewService = nil
-	err := h.run("docker", "ps")
-	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "aún no está disponible") {
-		t.Errorf("err = %v (code %d)", err, exitcode.Code(err))
-	}
-}
-
 func TestStop_Partial(t *testing.T) {
 	h := newHarness(t)
 	if err := h.run("docker", "stop", "ap"); err != nil {

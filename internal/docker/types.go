@@ -140,7 +140,6 @@ type LogOptions struct {
 	Follow bool   `json:"follow"`
 	Since  string `json:"since"`
 	Tail   string `json:"tail"`
-	Grep   string `json:"grep"`
 }
 
 // DiskUsage summarizes space that is not covered by the list calls.

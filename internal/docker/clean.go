@@ -17,7 +17,10 @@ type CleanOptions struct {
 	Images       bool // all images without containers, not only dangling ones
 	Volumes      bool // anonymous (random-name) volumes that nothing uses
 	NamedVolumes bool // every unused named volume: this is where databases live
-	BuildCache   bool // explicit selection; the build cache is also in the default
+	// BuildCache selects the build cache explicitly. The build cache is
+	// already part of the default cleanup, so this changes nothing today;
+	// the --build-cache flag exists so a command can say it on purpose.
+	BuildCache bool
 	// SelectedVolumes are exact volume names picked by the user. Unlike
 	// NamedVolumes, this removes only those volumes.
 	SelectedVolumes []string

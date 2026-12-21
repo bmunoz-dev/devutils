@@ -28,12 +28,11 @@ var (
 // EngineStatus is the state reported by EngineController.Status.
 type EngineStatus string
 
-// Possible engine states. EngineUnknown is reserved for callers that cannot
-// tell (Status itself only reports running or stopped).
+// Possible engine states; they are also the "status" values of
+// `engine status --json`.
 const (
 	EngineRunning EngineStatus = "running"
 	EngineStopped EngineStatus = "stopped"
-	EngineUnknown EngineStatus = "unknown"
 )
 
 // EngineController starts, stops and checks the Docker engine, autostarting

@@ -22,8 +22,7 @@ type Deps struct {
 	Env            func(string) string
 	Version        string
 
-	// NewService connects to the engine at ep. While it is nil the docker
-	// commands report that the backend is not available yet.
+	// NewService connects to the engine at ep.
 	NewService func(ep docker.Endpoint) (docker.Service, error)
 	// NewRunner returns the runner for the docker CLI bound to ep.
 	NewRunner func(ep docker.Endpoint) docker.Runner

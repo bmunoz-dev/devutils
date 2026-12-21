@@ -14,9 +14,6 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/output"
 )
 
-// errBackendUnavailable is returned while Deps.NewService is not wired up.
-var errBackendUnavailable = errors.New("el backend de Docker aún no está disponible")
-
 // newDockerCmd builds the `docker` command group.
 func newDockerCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -79,7 +76,7 @@ func newDockerEnv(deps Deps, cmd *cobra.Command) *dockerEnv {
 	e.quiet, _ = flags.GetBool("quiet")
 	e.yes, _ = flags.GetBool("yes")
 	e.noStart, _ = flags.GetBool("no-start")
-	e.printer = output.NewWithEnv(deps.Stdout, deps.Stderr, e.json, deps.Env)
+	e.printer = output.NewWithEnv(deps.Stdout, deps.Stderr, deps.Env)
 	return e
 }
 
@@ -94,9 +91,6 @@ func (e *dockerEnv) info(format string, a ...any) {
 // and Runner, without checking that the engine is up.
 func (e *dockerEnv) connect() error {
 	d := e.deps
-	if d.NewService == nil || d.NewRunner == nil || d.ResolveEP == nil {
-		return errBackendUnavailable
-	}
 	cfg, err := config.Load(d.ConfigPath, d.Env)
 	if err != nil {
 		return err

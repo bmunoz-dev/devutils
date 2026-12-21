@@ -151,7 +151,7 @@ func (e *Engine) Logs(ctx context.Context, id string, opts LogOptions) (io.ReadC
 		Follow:     opts.Follow,
 		Since:      opts.Since,
 		Tail:       opts.Tail,
-		// opts.Grep is applied by the CLI, line by line.
+		// --grep is applied by the CLI, line by line (see copyLines).
 	})
 	if err != nil {
 		return nil, engineErr(err, "no se pudieron leer los logs de «%s»", shortID(id))

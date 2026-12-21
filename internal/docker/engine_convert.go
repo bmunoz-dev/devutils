@@ -29,9 +29,9 @@ import (
 // here talks to the network, so all of it is unit-tested with hand-built
 // API values.
 
-// Compose labels that tell which project and service a container belongs to.
+// The Compose label of a container's service (the project labels are in
+// projects.go), and the engine's label for anonymous volumes.
 const (
-	labelComposeProject = "com.docker.compose.project"
 	labelComposeService = "com.docker.compose.service"
 	// labelAnonymousVolume is set by recent engines on volumes created
 	// without a name (e.g. a VOLUME line in a Dockerfile).
@@ -60,7 +60,7 @@ func containerFromSummary(s container.Summary, platform string) Container {
 		Image:    s.Image,
 		State:    ContainerState(s.State),
 		Status:   s.Status,
-		Project:  s.Labels[labelComposeProject],
+		Project:  s.Labels[labelProject],
 		Service:  s.Labels[labelComposeService],
 		Ports:    ports,
 		Created:  time.Unix(s.Created, 0),
@@ -98,7 +98,7 @@ func detailFromInspect(r container.InspectResponse, platform string) ContainerDe
 	if r.Config != nil {
 		c.Image = r.Config.Image
 		c.Labels = r.Config.Labels
-		c.Project = r.Config.Labels[labelComposeProject]
+		c.Project = r.Config.Labels[labelProject]
 		c.Service = r.Config.Labels[labelComposeService]
 		d.Env = envFromList(r.Config.Env)
 	}
