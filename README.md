@@ -8,14 +8,16 @@ Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las u
 
 Requiere Go 1.27 o superior. Con `GOTOOLCHAIN=auto` (el valor por defecto de Go) basta con tener Go 1.21 o más nuevo: la herramienta `go` descarga sola la versión que pide el módulo.
 
-```sh
-go install github.com/bmunoz-dev/devutils/cmd/devutils@latest
-```
-
-O desde un clon del repositorio:
+Desde un clon del repositorio:
 
 ```sh
 make build        # deja el binario ./devutils
+```
+
+Cuando el módulo esté publicado en GitHub también se podrá instalar con `go install`; mientras tanto, usa `make build`:
+
+```sh
+go install github.com/bmunoz-dev/devutils/cmd/devutils@latest
 ```
 
 ## Compilar para Windows
@@ -46,7 +48,7 @@ Para que el autoarranque no abra la ventana de Docker Desktop, desactiva *Open D
 
 ## Referencia de comandos
 
-Todos los comandos de Docker cuelgan de `devutils docker`. Los contenedores se pueden indicar por nombre completo, por prefijo o por ID; si el nombre parcial es ambiguo, el comando falla con código 2 y lista los candidatos en vez de actuar sobre el primero.
+Todos los comandos de Docker cuelgan de `devutils docker`. Un contenedor se puede indicar por su nombre exacto, por su ID o el comienzo del ID (3 caracteres o más), por el nombre de su servicio de Compose o por una parte de su nombre (sin distinguir mayúsculas), y en ese orden: gana el primer criterio que encuentra algo. Si un criterio encuentra varios contenedores, el comando falla con código 2 y lista los candidatos en vez de actuar sobre el primero (con terminal, pregunta cuál). Los proyectos de Compose se indican por su nombre exacto o por el comienzo de su nombre.
 
 | Comando | Qué hace |
 | --- | --- |
@@ -58,13 +60,13 @@ Todos los comandos de Docker cuelgan de `devutils docker`. Los contenedores se p
 | `devutils docker logs <contenedor> [-f] [--tail N] [--since 10m] [--grep texto]` | Logs de un contenedor |
 | `devutils docker start\|stop\|restart <contenedor>...` | Ciclo de vida de contenedores |
 | `devutils docker rm <contenedor>... [-f]` | Elimina contenedores (`-f` también los que están en ejecución) |
-| `devutils docker stats [contenedor]...` | Uso de CPU y memoria de los contenedores en ejecución |
+| `devutils docker stats [contenedor]...` | Uso de CPU y memoria de los contenedores en ejecución (los demás se omiten; si una lectura falla, muestra el resto y sale con código 1) |
 | `devutils docker shell <contenedor> [--cmd sh]` | Shell interactiva dentro de un contenedor (bash si existe, si no sh) |
 | `devutils docker images` | Lista las imágenes |
 | `devutils docker images pull <imagen>` | Descarga una imagen |
-| `devutils docker images rm <imagen>... [-f]` | Elimina imágenes |
+| `devutils docker images rm <imagen>... [-f]` | Elimina imágenes; antes de confirmar muestra cuánto libera cada una |
 | `devutils docker compose ls` | Proyectos de Compose conocidos |
-| `devutils docker compose add <carpeta>` | Registra la carpeta de un proyecto |
+| `devutils docker compose add <carpeta>` | Registra la carpeta de un proyecto, con el nombre que le daría Compose (ver «Configuración») |
 | `devutils docker compose up <proyecto> [--build]` | Levanta un proyecto (`up -d`) |
 | `devutils docker compose down <proyecto>` | Detiene y elimina un proyecto |
 | `devutils docker compose restart\|build\|logs <proyecto>` | Reinicia, construye o muestra los logs (`logs -f` los sigue) |
@@ -92,6 +94,9 @@ Los datos van a stdout y los mensajes, el progreso y los errores a stderr, de mo
 - `--images`: incluye todas las imágenes sin uso, no solo las colgantes.
 - `--volumes`: incluye los volúmenes anónimos sin uso.
 - `--named-volumes`: incluye los volúmenes con nombre sin uso (pueden contener bases de datos) y pide una segunda confirmación.
+- `--build-cache`: incluye la caché de build. Ya forma parte de la limpieza por defecto, así que hoy no cambia nada; existe para pedirla de forma explícita.
+
+Con `--json` y `--dry-run` imprime el plan en JSON. Con `--json` sin `--dry-run` muestra antes el plan legible por stderr y al terminar imprime en stdout `{"plan": …, "reclaimed": N}` (bytes liberados).
 
 Las acciones destructivas (`rm`, `images rm`, `clean`, `compose down`) piden confirmación. Sin terminal y sin `--yes` fallan con código 2 indicando que añadas `--yes`.
 
@@ -118,9 +123,12 @@ theme = "default"
 shell = ""
 
 [compose.projects]
-# Nombre = carpeta del proyecto, además de los registrados con "compose add".
+# Nombre del proyecto en Compose = carpeta, además de los registrados con
+# "compose add".
 nexus_soft = "/home/usuario/proyectos/nexus_soft"
 ```
+
+En `[compose.projects]` la clave tiene que ser el nombre del proyecto tal como lo usa Compose, porque devutils lo pasa con `docker compose -p <nombre>`: con otro nombre, Compose crearía un proyecto paralelo con volúmenes vacíos en vez de manejar el existente. Ese nombre es, en este orden, `COMPOSE_PROJECT_NAME` del archivo `.env` de la carpeta, la clave `name:` del archivo compose o el nombre de la carpeta (en minúsculas y solo con letras, números, `-` y `_`). `compose add` lo calcula solo siguiendo esas mismas reglas; si `name:` usa variables (`${…}`), toma el nombre de la carpeta.
 
 Las variables de entorno tienen prioridad sobre el archivo, y las opciones de la línea de comandos sobre ambos:
 
