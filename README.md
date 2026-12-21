@@ -1,26 +1,61 @@
 # devutils
 
-devutils es una colección de utilidades de desarrollo para la terminal. La primera es un ayudante de Docker: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Funciona en Linux y en Windows (con Docker Desktop) y, si Docker Desktop está apagado, puede arrancarlo por ti.
+devutils es una colección de utilidades de desarrollo para la terminal. La primera es un ayudante de Docker: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Funciona en Linux (con Docker Desktop o con el motor nativo) y en Windows (con Docker Desktop). Si Docker Desktop está apagado, puede arrancarlo por ti.
 
 Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las utilidades. Hoy solo Docker está disponible; Markdown → HTML, Generador de tests, Monitor de rendimiento y Analizador de logs aparecen como «próximamente».
+
+## Contenido
+
+- [Instalación](#instalación)
+- [Primeros pasos](#primeros-pasos)
+- [Conceptos comunes](#conceptos-comunes): cómo indicar contenedores y proyectos, opciones globales, confirmaciones y salida
+- [Comandos](#comandos): uso de cada comando, con ejemplos
+- [El panel interactivo](#el-panel-interactivo)
+- [Docker Desktop y motor nativo](#docker-desktop-y-motor-nativo)
+- [Configuración](#configuración)
+- [Códigos de salida](#códigos-de-salida)
+- [Desarrollo](#desarrollo)
 
 ## Instalación
 
 Requiere Go 1.27 o superior. Con `GOTOOLCHAIN=auto` (el valor por defecto de Go) basta con tener Go 1.21 o más nuevo: la herramienta `go` descarga sola la versión que pide el módulo.
 
+### Compilar
+
 Desde un clon del repositorio:
 
 ```sh
-make build        # deja el binario ./devutils
+make build        # deja el binario ./devutils en la carpeta del proyecto
+./devutils version
 ```
 
-Cuando el módulo esté publicado en GitHub también se podrá instalar con `go install`; mientras tanto, usa `make build`:
+Así compilado solo se puede ejecutar como `./devutils` desde la carpeta del proyecto. Si al escribir `devutils` la terminal responde `devutils: command not found`, es que falta instalarlo en una carpeta del `PATH`.
+
+### Instalar para usarlo desde cualquier carpeta
+
+Cualquiera de estas dos opciones deja el comando `devutils` disponible en toda la terminal:
+
+```sh
+go install ./cmd/devutils     # lo instala en ~/go/bin (o en $GOBIN)
+# o bien
+make build && cp devutils ~/.local/bin/
+```
+
+`~/go/bin` y `~/.local/bin` tienen que estar en el `PATH`; en Ubuntu, `~/.local/bin` lo está si la carpeta existe al iniciar sesión. Para comprobarlo:
+
+```sh
+devutils version
+```
+
+La copia instalada no se actualiza sola: después de cambiar el código hay que repetir `go install ./cmd/devutils` (o `make build` y el `cp`). `devutils version` muestra el commit con el que se compiló.
+
+Cuando el módulo esté publicado en GitHub también se podrá instalar sin clonar el repositorio:
 
 ```sh
 go install github.com/bmunoz-dev/devutils/cmd/devutils@latest
 ```
 
-## Compilar para Windows
+### Windows
 
 Desde Linux (o desde cualquier sistema) no hace falta nada más que Go:
 
@@ -28,132 +63,400 @@ Desde Linux (o desde cualquier sistema) no hace falta nada más que Go:
 make build-windows   # genera dist/devutils.exe
 ```
 
-El binario no usa cgo, así que es un único `.exe` que se copia donde se quiera.
+El binario no usa cgo, así que es un único `.exe`. Cópialo a una carpeta incluida en el `PATH` de Windows (por ejemplo `%USERPROFILE%\bin`, añadida desde «Editar las variables de entorno») y úsalo desde PowerShell o Windows Terminal como `devutils`, o sin instalar como `.\devutils.exe`.
 
-## Primer uso
+### Autocompletado
+
+devutils genera el script de autocompletado de su shell. En bash:
 
 ```sh
-devutils                  # menú de utilidades (con terminal)
-devutils docker           # panel interactivo de Docker
-devutils docker ps        # lista los contenedores en ejecución
-devutils docker ps --json | jq length
-devutils docker clean --dry-run
+mkdir -p ~/.local/share/bash-completion/completions
+devutils completion bash > ~/.local/share/bash-completion/completions/devutils
 ```
 
-Si Docker Desktop está apagado, devutils lo arranca, muestra el progreso por stderr y espera hasta 90 segundos a que responda. Con `--no-start` (o `engine.autostart = false` en la configuración) falla con un mensaje que explica cómo iniciarlo. Con un motor de Docker nativo en Linux (sin Docker Desktop) no se puede arrancar sin permisos de administrador: devutils indica el comando `sudo systemctl start docker` y sale con código 1.
+Abre una terminal nueva y `devutils doc<tab>` completará `docker`. Ver [`devutils completion`](#devutils-completion) para zsh, fish y PowerShell.
 
-### Nota sobre Docker Desktop
+## Primeros pasos
 
-Docker Desktop abre su ventana cada vez que arranca, lo arranque quien lo arranque, salvo que desactives *Open Docker Dashboard when Docker Desktop starts* en Settings → General. Antes de arrancarlo, devutils lee esa opción (no la cambia) y, si sigue activada, avisa por stderr, o bajo el indicador de espera en el panel. Aun con la opción desactivada, Docker Desktop sigue mostrando su icono en la barra del sistema mientras corre, porque el motor vive dentro de su máquina virtual. Para no depender de Docker Desktop, usa el motor nativo (ver abajo).
+```sh
+devutils                          # menú de utilidades
+devutils docker                   # panel interactivo de Docker
+devutils docker ps                # contenedores en ejecución
+devutils docker logs api -f       # sigue los logs del contenedor «api»
+devutils docker compose ls        # proyectos de Compose conocidos
+devutils docker clean --dry-run   # qué se borraría, sin borrar nada
+devutils docker engine status     # ¿está corriendo el motor?
+```
 
-### Motor de Docker nativo (sin Docker Desktop)
+Cualquier comando acepta `--help` (o `-h`) y muestra su uso y sus opciones: `devutils docker logs --help`.
 
-devutils funciona igual con Docker Engine instalado directamente en Linux (el paquete `docker-ce`, sin máquina virtual): usa el socket `/var/run/docker.sock` cuando el contexto activo es `default` (o el que indique `DOCKER_HOST`). Lo único que cambia es que devutils no arranca ni detiene ese motor, porque haría falta `sudo`; en su lugar muestra el comando que hay que ejecutar.
+## Conceptos comunes
 
-Para tenerlo, instala Docker Engine siguiendo la guía oficial de Docker para Ubuntu, añade tu usuario al grupo `docker` (`sudo usermod -aG docker $USER`) y vuelve a iniciar sesión. Si no quieres que el motor esté corriendo desde el arranque del equipo, deja que systemd lo inicie la primera vez que algo lo use: `sudo systemctl disable docker.service` y `sudo systemctl enable --now docker.socket`. Así el primer comando de devutils (o de `docker`) lo despierta sin `sudo`; ese primero tarda un par de segundos más. Si el motor tarda más de 3 segundos en responder, ese primer comando falla y basta con repetirlo. Por último, `docker context use default` hace que devutils y el CLI de Docker usen el motor nativo en lugar de Docker Desktop.
+### Cómo indicar un contenedor
 
-Ten en cuenta que los contenedores, imágenes y volúmenes de Docker Desktop viven en su máquina virtual y el motor nativo no los ve. Los volúmenes con datos (por ejemplo, bases de datos) hay que copiarlos antes de dejar de usar Docker Desktop; las imágenes se vuelven a descargar o construir. Mientras tanto, los dos motores pueden convivir y `docker context use desktop-linux` o `docker context use default` elige cuál usar.
+Donde un comando pide `<contenedor>` se puede escribir cualquiera de estas cosas, que se prueban en este orden (gana el primer criterio que encuentra algo):
 
-Si el socket existe pero tu usuario no tiene permiso para abrirlo (por ejemplo, justo después de añadirte al grupo `docker` sin volver a iniciar sesión), devutils lo dice así en vez de tratar el motor como apagado, y no intenta arrancar nada.
+1. El nombre exacto: `portfolio-api-db-1`.
+2. El ID completo o su comienzo, con al menos 3 caracteres: `b9b96a`.
+3. El nombre del servicio de Compose: `db`.
+4. Una parte del nombre, sin distinguir mayúsculas: `portfolio`.
 
-## Referencia de comandos
+Si un criterio encuentra varios contenedores, devutils no actúa sobre el primero: con terminal pregunta cuál, y sin terminal falla con código 2 y lista los candidatos. Si no encuentra ninguno, falla con código 2 (`ningún contenedor coincide con «…»`).
 
-Todos los comandos de Docker cuelgan de `devutils docker`. Un contenedor se puede indicar por su nombre exacto, por su ID o el comienzo del ID (3 caracteres o más), por el nombre de su servicio de Compose o por una parte de su nombre (sin distinguir mayúsculas), y en ese orden: gana el primer criterio que encuentra algo. Si un criterio encuentra varios contenedores, el comando falla con código 2 y lista los candidatos en vez de actuar sobre el primero (con terminal, pregunta cuál). Los proyectos de Compose se indican por su nombre exacto o por el comienzo de su nombre.
+### Cómo indicar un proyecto de Compose
 
-| Comando | Qué hace |
-| --- | --- |
-| `devutils` | Menú de utilidades (con terminal); sin terminal imprime la ayuda |
-| `devutils version` | Muestra la versión |
-| `devutils completion bash\|zsh\|fish\|powershell` | Genera el script de autocompletado |
-| `devutils docker` | Panel interactivo; sin terminal (o con `--json`) equivale a `ps` |
-| `devutils docker ps [-a]` | Lista los contenedores (`-a` incluye los detenidos) |
-| `devutils docker logs <contenedor> [-f] [--tail N] [--since 10m] [--grep texto]` | Logs de un contenedor |
-| `devutils docker start\|stop\|restart <contenedor>...` | Ciclo de vida de contenedores |
-| `devutils docker rm <contenedor>... [-f]` | Elimina contenedores (`-f` también los que están en ejecución) |
-| `devutils docker stats [contenedor]...` | Uso de CPU y memoria de los contenedores en ejecución (los demás se omiten; si una lectura falla, muestra el resto y sale con código 1) |
-| `devutils docker shell <contenedor> [--cmd sh]` | Shell interactiva dentro de un contenedor (bash si existe, si no sh) |
-| `devutils docker images` | Lista las imágenes |
-| `devutils docker images pull <imagen>` | Descarga una imagen |
-| `devutils docker images rm <imagen>... [-f]` | Elimina imágenes; antes de confirmar muestra cuánto libera cada una |
-| `devutils docker compose ls` | Proyectos de Compose conocidos |
-| `devutils docker compose add <carpeta>` | Registra la carpeta de un proyecto, con el nombre que le daría Compose (ver «Configuración») |
-| `devutils docker compose up <proyecto> [--build]` | Levanta un proyecto (`up -d`) |
-| `devutils docker compose down <proyecto>` | Detiene y elimina un proyecto |
-| `devutils docker compose restart\|build\|logs <proyecto>` | Reinicia, construye o muestra los logs (`logs -f` los sigue) |
-| `devutils docker clean [opciones]` | Libera espacio (ver abajo) |
-| `devutils docker engine status\|start\|stop` | Estado (en ejecución, detenido o sin permiso; en `--json`: `running`, `stopped` o `no_access`), arranque y parada del motor (`stop` detiene Docker Desktop) |
+Donde un comando pide `<proyecto>` va el nombre exacto del proyecto o su comienzo (`portfolio` encuentra `portfolio-api`). Un nombre vacío es un error de uso. Los proyectos conocidos son los que lista [`compose ls`](#devutils-docker-compose-ls).
 
-Opciones globales, válidas en todos los comandos:
+### Opciones globales
+
+Valen en todos los comandos:
 
 | Opción | Efecto |
 | --- | --- |
-| `--json` | Salida en JSON (claves en `snake_case`, contrato estable) |
+| `--json` | Salida en JSON (claves en `snake_case`, contrato estable; las listas vacías son `[]`, nunca `null`) |
 | `--no-color` | Desactiva los colores |
 | `-q`, `--quiet` | Solo muestra errores |
 | `-v`, `--verbose` | Reservada para el futuro: aún no cambia la salida |
 | `-y`, `--yes` | Responde sí a las confirmaciones |
 | `--no-start` | No arranca el motor si está apagado |
+| `-h`, `--help` | Muestra la ayuda del comando |
+
+### Confirmaciones
+
+Las acciones destructivas (`rm`, `images rm`, `clean`, `compose down`) muestran antes qué van a borrar y piden confirmación; se responde con `s`/`y` (sí) o `n` (no), o eligiendo el botón con las flechas. Sin terminal (en un script o en una tubería) y sin `--yes` fallan con código 2 indicando que añadas `--yes`.
+
+### Salida, colores y motor apagado
 
 Los datos van a stdout y los mensajes, el progreso y los errores a stderr, de modo que `devutils docker ps --json | jq` siempre recibe JSON válido. Los colores solo se usan si stdout es una terminal y `NO_COLOR` no está definida; `FORCE_COLOR` los fuerza y `TERM=dumb` los desactiva.
 
-### Limpieza
+Si el motor de Docker no responde, los comandos que lo necesitan intentan arrancarlo (solo es posible con Docker Desktop; ver [Docker Desktop y motor nativo](#docker-desktop-y-motor-nativo)), muestran el progreso por stderr y esperan hasta 90 segundos. Con `--no-start` o `engine.autostart = false` fallan con un mensaje que explica cómo iniciarlo.
 
-`devutils docker clean` es conservador: por defecto solo toca contenedores detenidos, imágenes colgantes, redes sin uso y caché de build. Todo lo demás necesita una opción explícita:
+## Comandos
 
-- `--dry-run`: muestra el plan sin borrar nada.
-- `--images`: incluye todas las imágenes sin uso, no solo las colgantes.
-- `--volumes`: incluye los volúmenes anónimos sin uso.
-- `--named-volumes`: incluye los volúmenes con nombre sin uso (pueden contener bases de datos) y pide una segunda confirmación.
-- `--build-cache`: incluye la caché de build. Ya forma parte de la limpieza por defecto, así que hoy no cambia nada; existe para pedirla de forma explícita.
+Todos los comandos de Docker cuelgan de `devutils docker`.
 
-Con `--json` y `--dry-run` imprime el plan en JSON. Con `--json` sin `--dry-run` muestra antes el plan legible por stderr y al terminar imprime en stdout `{"plan": …, "reclaimed": N}` (bytes liberados).
+| Comando | Para qué sirve |
+| --- | --- |
+| [`devutils`](#devutils) | Menú de utilidades |
+| [`devutils version`](#devutils-version) | Versión instalada |
+| [`devutils completion`](#devutils-completion) | Script de autocompletado |
+| [`devutils docker`](#devutils-docker) | Panel interactivo |
+| [`devutils docker ps`](#devutils-docker-ps) | Lista contenedores |
+| [`devutils docker logs`](#devutils-docker-logs) | Logs de un contenedor |
+| [`devutils docker start`, `stop`, `restart`](#devutils-docker-start-stop-y-restart) | Ciclo de vida de contenedores |
+| [`devutils docker rm`](#devutils-docker-rm) | Elimina contenedores |
+| [`devutils docker stats`](#devutils-docker-stats) | CPU, memoria y red |
+| [`devutils docker shell`](#devutils-docker-shell) | Shell dentro de un contenedor |
+| [`devutils docker images`](#devutils-docker-images) | Lista imágenes |
+| [`devutils docker images pull`](#devutils-docker-images-pull) | Descarga una imagen |
+| [`devutils docker images rm`](#devutils-docker-images-rm) | Elimina imágenes |
+| [`devutils docker compose ls`](#devutils-docker-compose-ls) | Proyectos de Compose |
+| [`devutils docker compose add`](#devutils-docker-compose-add) | Registra un proyecto |
+| [`devutils docker compose up`](#devutils-docker-compose-up) | Levanta un proyecto |
+| [`devutils docker compose down`](#devutils-docker-compose-down) | Baja un proyecto |
+| [`devutils docker compose restart`, `build`](#devutils-docker-compose-restart-y-build) | Reinicia o construye un proyecto |
+| [`devutils docker compose logs`](#devutils-docker-compose-logs) | Logs de un proyecto |
+| [`devutils docker clean`](#devutils-docker-clean) | Libera espacio |
+| [`devutils docker engine status`](#devutils-docker-engine-status) | Estado del motor |
+| [`devutils docker engine start`](#devutils-docker-engine-start) | Arranca el motor |
+| [`devutils docker engine stop`](#devutils-docker-engine-stop) | Detiene Docker Desktop |
 
-Las acciones destructivas (`rm`, `images rm`, `clean`, `compose down`) piden confirmación. Sin terminal y sin `--yes` fallan con código 2 indicando que añadas `--yes`.
+### `devutils`
 
-## Configuración
+Abre el menú de utilidades. Se mueve con `↑`/`↓` (o `k`/`j`), `enter` elige y `q`, `esc` o `ctrl+c` salen. Las utilidades marcadas «(próximamente)» se ven pero aún no se pueden abrir. Sin terminal (por ejemplo, en un script) imprime la ayuda en lugar del menú.
 
-El archivo es opcional. Su ubicación es `os.UserConfigDir()/devutils/config.toml`:
-
-- Linux: `~/.config/devutils/config.toml`
-- Windows: `%AppData%\devutils\config.toml`
-
-Ejemplo con todas las claves y sus valores por defecto:
-
-```toml
-[engine]
-# Arranca Docker si está apagado.
-autostart = true
-
-[ui]
-# Cada cuánto se actualiza el panel.
-refresh_interval = "1s"
-# Por ahora solo existe "default".
-theme = "default"
-# Shell para "shell" y la tecla s; vacío = bash si existe, si no sh.
-shell = ""
-
-[compose.projects]
-# Nombre del proyecto en Compose = carpeta, además de los registrados con
-# "compose add".
-nexus_soft = "/home/usuario/proyectos/nexus_soft"
+```sh
+devutils
 ```
 
-En `[compose.projects]` la clave tiene que ser el nombre del proyecto tal como lo usa Compose, porque devutils lo pasa con `docker compose -p <nombre>`: con otro nombre, Compose crearía un proyecto paralelo con volúmenes vacíos en vez de manejar el existente. Ese nombre es, en este orden, `COMPOSE_PROJECT_NAME` del archivo `.env` de la carpeta, la clave `name:` del archivo compose o el nombre de la carpeta (en minúsculas y solo con letras, números, `-` y `_`). `compose add` lo calcula solo siguiendo esas mismas reglas; si `name:` usa variables (`${…}`), toma el nombre de la carpeta.
+### `devutils version`
 
-Las variables de entorno tienen prioridad sobre el archivo, y las opciones de la línea de comandos sobre ambos:
+Muestra la versión: el commit con el que se compiló (`devutils 6de04ae`) o `dev` si se compiló sin `make`.
 
-| Variable | Clave equivalente |
+```sh
+devutils version
+```
+
+### `devutils completion`
+
+Genera el script de autocompletado para `bash`, `zsh`, `fish` o `powershell` y lo escribe en stdout.
+
+```sh
+devutils completion bash > ~/.local/share/bash-completion/completions/devutils
+devutils completion zsh > "${fpath[1]}/_devutils"
+devutils completion fish > ~/.config/fish/completions/devutils.fish
+devutils completion powershell | Out-String | Invoke-Expression   # en PowerShell, para la sesión actual
+```
+
+### `devutils docker`
+
+Abre el [panel interactivo](#el-panel-interactivo). Si el motor está apagado, primero muestra una pantalla de espera mientras arranca (con `q` se abandona la espera). Sin terminal, o con `--json`, se comporta como `devutils docker ps`.
+
+```sh
+devutils docker
+devutils docker --json      # igual que «devutils docker ps --json»
+```
+
+### `devutils docker ps`
+
+Lista los contenedores en ejecución con su nombre, proyecto de Compose, estado, imagen y puertos (`5433→5432` significa puerto 5433 del equipo hacia el 5432 del contenedor).
+
+| Opción | Efecto |
 | --- | --- |
-| `DEVUTILS_ENGINE_AUTOSTART` | `engine.autostart` (`true` o `false`) |
-| `DEVUTILS_UI_REFRESH_INTERVAL` | `ui.refresh_interval` (por ejemplo `500ms`, `2s`) |
-| `DEVUTILS_UI_THEME` | `ui.theme` |
-| `DEVUTILS_UI_SHELL` | `ui.shell` |
+| `-a`, `--all` | Incluye los contenedores detenidos |
 
-Los proyectos añadidos con `compose add` se guardan aparte, en `os.UserCacheDir()/devutils/projects.json`.
+```sh
+devutils docker ps
+devutils docker ps -a
+devutils docker ps --json | jq length               # cuántos hay en ejecución
+devutils docker ps -a --json | jq -r '.[].name'     # solo los nombres
+```
 
-## Atajos del panel
+### `devutils docker logs`
 
-Se abre con `devutils docker`. Tiene tres pestañas: contenedores, imágenes y limpieza. La barra inferior muestra siempre las teclas útiles para lo seleccionado; `?` abre la ayuda completa.
+Muestra los logs de un contenedor (por defecto, las últimas 200 líneas).
+
+```sh
+devutils docker logs <contenedor> [opciones]
+```
+
+| Opción | Efecto |
+| --- | --- |
+| `-f`, `--follow` | Sigue los logs en vivo hasta pulsar Ctrl+C |
+| `--tail N` | Número de líneas finales; `all` para todas (por defecto `200`) |
+| `--since T` | Solo desde ese momento: una duración (`10m`, `2h`) o una fecha (`2026-12-21T10:00:00`) |
+| `--grep texto` | Solo las líneas que contienen ese texto, sin distinguir mayúsculas |
+
+```sh
+devutils docker logs api
+devutils docker logs db -f --tail 50
+devutils docker logs api --since 1h --grep error
+```
+
+### `devutils docker start`, `stop` y `restart`
+
+Inician, detienen o reinician uno o varios contenedores. Cada uno se indica como se explica en [Cómo indicar un contenedor](#cómo-indicar-un-contenedor).
+
+```sh
+devutils docker start <contenedor>...
+devutils docker stop <contenedor>...
+devutils docker restart <contenedor>...
+```
+
+```sh
+devutils docker stop api db
+devutils docker restart portfolio
+```
+
+### `devutils docker rm`
+
+Elimina uno o varios contenedores. Muestra cuáles va a eliminar y pide confirmación.
+
+| Opción | Efecto |
+| --- | --- |
+| `-f`, `--force` | Elimina también los que están en ejecución (sin esta opción, solo los detenidos) |
+
+```sh
+devutils docker rm old-worker
+devutils docker rm api -f
+devutils docker rm api db --yes     # sin preguntar (útil en scripts)
+```
+
+### `devutils docker stats`
+
+Muestra una lectura del uso de CPU, memoria y red de los contenedores en ejecución, o solo de los indicados. Los que no están en ejecución se omiten; si una lectura falla, muestra las demás y termina con código 1. Para verlo en vivo, usa el panel.
+
+```sh
+devutils docker stats [contenedor]...
+```
+
+```sh
+devutils docker stats
+devutils docker stats api db
+devutils docker stats --json | jq '.[] | {name, cpu_percent, mem_usage}'
+```
+
+### `devutils docker shell`
+
+Abre una shell interactiva dentro de un contenedor en ejecución: `bash` si existe, si no `sh`. Al salir de la shell (`exit` o Ctrl+D) se vuelve a la terminal. Necesita el CLI de Docker (`docker`) en el `PATH`.
+
+| Opción | Efecto |
+| --- | --- |
+| `--cmd nombre` | Usa ese ejecutable como shell (por ejemplo `zsh` o `ash`); tiene que ser un único programa, sin argumentos |
+
+```sh
+devutils docker shell api
+devutils docker shell db --cmd sh
+```
+
+La shell por defecto también se puede fijar con `ui.shell` en la [configuración](#configuración).
+
+### `devutils docker images`
+
+Lista las imágenes: repositorio y etiqueta, ID, tamaño, fecha de creación y si algún contenedor la usa.
+
+```sh
+devutils docker images
+devutils docker images --json | jq -r '.[] | select(.containers == 0) | .tags[]'   # imágenes sin uso
+```
+
+### `devutils docker images pull`
+
+Descarga una imagen y muestra el progreso por stderr.
+
+```sh
+devutils docker images pull <imagen>
+```
+
+```sh
+devutils docker images pull postgres:17
+devutils docker images pull nginx            # equivale a nginx:latest
+```
+
+### `devutils docker images rm`
+
+Elimina una o varias imágenes. Antes de confirmar muestra cada una con el espacio que libera y el total; avisa si una imagen no existe o si una etiqueta comparte imagen con otras (en ese caso borrar la etiqueta no libera espacio).
+
+| Opción | Efecto |
+| --- | --- |
+| `-f`, `--force` | Elimina aunque esté en uso o tenga varias etiquetas |
+
+```sh
+devutils docker images rm redis:7.2
+devutils docker images rm postgres:15-alpine postgres:17-alpine --yes
+```
+
+### `devutils docker compose ls`
+
+Lista los proyectos de Compose conocidos con su estado (`en ejecución`, `en ejecución parcial`, `detenido` o `bajado`), cuántos contenedores tienen y su carpeta. Un proyecto es conocido si:
+
+- tiene contenedores creados por Compose (aunque estén detenidos);
+- se registró con [`compose add`](#devutils-docker-compose-add);
+- está en `[compose.projects]` de la [configuración](#configuración).
+
+```sh
+devutils docker compose ls
+devutils docker compose ls --json | jq -r '.[] | "\(.name) \(.state)"'
+```
+
+### `devutils docker compose add`
+
+Registra la carpeta de un proyecto de Compose para poder levantarlo aunque todavía no tenga contenedores. La carpeta tiene que contener un archivo compose (`compose.yaml`, `docker-compose.yml`…). El nombre del proyecto se calcula igual que lo hace Compose (ver [Configuración](#configuración)), para que devutils maneje el mismo proyecto que `docker compose` y no uno paralelo con volúmenes vacíos.
+
+```sh
+devutils docker compose add <carpeta>
+```
+
+```sh
+devutils docker compose add ~/personal/portfolio-api
+devutils docker compose add .
+```
+
+### `devutils docker compose up`
+
+Levanta un proyecto en segundo plano (`docker compose up -d`). La salida de Compose se ve en la terminal.
+
+| Opción | Efecto |
+| --- | --- |
+| `--build` | Reconstruye las imágenes antes de levantar |
+
+```sh
+devutils docker compose up portfolio-api
+devutils docker compose up portfolio --build
+```
+
+### `devutils docker compose down`
+
+Detiene y elimina los contenedores y redes de un proyecto (`docker compose down`). Pide confirmación. Los volúmenes con nombre (los datos) no se borran.
+
+```sh
+devutils docker compose down portfolio-api
+devutils docker compose down portfolio-api --yes
+```
+
+### `devutils docker compose restart` y `build`
+
+`restart` reinicia los contenedores del proyecto; `build` construye sus imágenes sin levantarlo.
+
+```sh
+devutils docker compose restart portfolio-api
+devutils docker compose build portfolio-api
+```
+
+### `devutils docker compose logs`
+
+Muestra los logs de todos los servicios del proyecto.
+
+| Opción | Efecto |
+| --- | --- |
+| `-f`, `--follow` | Sigue los logs en vivo hasta pulsar Ctrl+C |
+
+```sh
+devutils docker compose logs portfolio-api
+devutils docker compose logs portfolio-api -f
+```
+
+### `devutils docker clean`
+
+Libera espacio de forma conservadora. Primero muestra el plan (qué se borrará, agrupado por tipo, y cuánto se liberará) y pide confirmación. Por defecto solo toca contenedores detenidos, imágenes colgantes (sin etiqueta), redes sin uso y caché de build; todo lo demás necesita una opción explícita. Nunca borra volúmenes en uso.
+
+| Opción | Efecto |
+| --- | --- |
+| `--dry-run` | Solo muestra el plan, sin borrar nada |
+| `--images` | Incluye todas las imágenes sin uso, no solo las colgantes |
+| `--volumes` | Incluye los volúmenes anónimos sin uso |
+| `--named-volumes` | Incluye los volúmenes con nombre sin uso, donde suelen vivir las bases de datos; los lista uno a uno y pide una segunda confirmación (con `--yes` no la pide, pero los lista igual) |
+| `--build-cache` | Incluye la caché de build; ya forma parte de la limpieza por defecto, existe para pedirla de forma explícita |
+
+```sh
+devutils docker clean --dry-run              # mira antes de borrar
+devutils docker clean                        # limpieza por defecto, con confirmación
+devutils docker clean --images --volumes     # además imágenes sin uso y volúmenes anónimos
+devutils docker clean --dry-run --json | jq .total_size
+```
+
+Las redes sin uso las borra el propio motor y no se pueden listar ni medir de antemano; por eso el plan las muestra como «Redes sin uso (sin tamaño)» aunque no haya ninguna. Con `--json` y `--dry-run` imprime el plan en JSON. Con `--json` sin `--dry-run` muestra antes el plan legible por stderr y al terminar imprime en stdout `{"plan": …, "reclaimed": N}` (bytes liberados).
+
+### `devutils docker engine status`
+
+Dice si el motor está corriendo y a qué socket y contexto se conecta. No arranca nada.
+
+| Estado | En `--json` | Significado |
+| --- | --- | --- |
+| `en ejecución` | `running` | El motor responde |
+| `detenido` | `stopped` | El motor no responde |
+| `sin permiso` | `no_access` | El socket existe pero tu usuario no puede abrirlo; el mensaje explica cómo arreglarlo |
+
+```sh
+devutils docker engine status
+devutils docker engine status --json
+```
+
+### `devutils docker engine start`
+
+Arranca el motor y espera a que responda, aunque `engine.autostart` sea `false`. Solo puede hacerlo con Docker Desktop (`docker desktop start`); con el motor nativo indica el comando a ejecutar (`sudo systemctl start docker`). Si el motor ya está corriendo, lo dice y no hace nada.
+
+```sh
+devutils docker engine start
+```
+
+### `devutils docker engine stop`
+
+Detiene Docker Desktop (`docker desktop stop`). Con el motor nativo indica el comando a ejecutar (`sudo systemctl stop docker`).
+
+```sh
+devutils docker engine stop
+```
+
+## El panel interactivo
+
+Se abre con `devutils docker`. Tiene tres pestañas:
+
+- **Contenedores**: agrupados por proyecto de Compose, con CPU y memoria en vivo (y una pequeña gráfica de su evolución). Al seleccionar un proyecto se ve su carpeta y su estado.
+- **Imágenes**: tamaño, si están en uso, descarga y eliminación.
+- **Limpieza**: el plan de [`clean`](#devutils-docker-clean) y un asistente para elegir qué borrar.
+
+La barra inferior muestra siempre las teclas útiles para lo seleccionado; `?` abre la ayuda completa.
 
 | Tecla | Acción |
 | --- | --- |
@@ -170,20 +473,111 @@ Se abre con `devutils docker`. Tiene tres pestañas: contenedores, imágenes y l
 | `u` / `d` | Levantar / bajar el proyecto de Compose seleccionado |
 | `R` / `b` | Reiniciar / construir el proyecto |
 | `p` | Descargar una imagen (pestaña de imágenes) |
-| `/` | Paleta de acciones |
+| `/` | Paleta de acciones: escribe parte del nombre de una acción o de un contenedor y pulsa `enter` |
 | `?` | Ayuda completa |
 | `esc` | Cerrar el diálogo abierto |
 | `q`, `ctrl+c` | Salir |
 
-Dentro de la vista de logs: `↑`/`↓` y `pgup`/`pgdn` desplazan, `space` pausa y reanuda, `/` filtra, `G` va al final y `esc` o `q` vuelven. Dentro de la inspección: `↑`/`↓` eligen una variable, `v` muestra u oculta su valor y `esc` vuelve.
+Dentro de la vista de logs: `↑`/`↓` y `pgup`/`pgdn` desplazan, `space` pausa y reanuda, `/` filtra, `G` va al final y `esc` o `q` vuelven. Dentro de la inspección: `↑`/`↓` eligen una variable de entorno, `v` muestra u oculta su valor y `esc` vuelve.
+
+Si una acción de Compose falla, la última línea de error de Compose aparece en la barra de estado.
+
+## Docker Desktop y motor nativo
+
+devutils usa el mismo motor que el CLI de Docker. Lo decide así, en este orden: la variable `DOCKER_HOST`, el contexto activo (`docker context use …`) y, si no hay ninguno, el socket por defecto del sistema (`/var/run/docker.sock` en Linux, `npipe:////./pipe/docker_engine` en Windows). `devutils docker engine status` muestra cuál está usando.
+
+### Con Docker Desktop
+
+Si Docker Desktop está apagado, devutils lo arranca (`docker desktop start`) y espera a que responda. Docker Desktop abre su ventana cada vez que arranca, lo arranque quien lo arranque, salvo que desactives *Open Docker Dashboard when Docker Desktop starts* en Settings → General. Antes de arrancarlo, devutils lee esa opción (no la cambia) y, si sigue activada, avisa por stderr, o bajo el indicador de espera en el panel. Aun con la opción desactivada, Docker Desktop muestra su icono en la barra del sistema mientras corre, porque el motor vive dentro de su máquina virtual.
+
+### Con el motor nativo (sin Docker Desktop)
+
+En Linux, devutils funciona igual con Docker Engine instalado directamente (el paquete `docker-ce`, sin máquina virtual). Lo único que cambia es que no puede arrancar ni detener ese motor, porque haría falta `sudo`; en su lugar muestra el comando que hay que ejecutar.
+
+Para pasar a él:
+
+```sh
+# 1. Instalar el motor (el repositorio de Docker para Ubuntu tiene que estar configurado)
+sudo apt-get update
+sudo apt-get install docker-ce containerd.io docker-buildx-plugin docker-compose-plugin
+
+# 2. Permiso para usar el socket sin sudo (después, cerrar sesión y volver a entrar)
+sudo usermod -aG docker $USER
+
+# 3. Opcional: que no corra desde el arranque del equipo, sino que despierte al primer uso
+sudo systemctl disable docker.service
+sudo systemctl enable --now docker.socket
+
+# 4. Usarlo en lugar de Docker Desktop
+docker context use default
+devutils docker engine status
+```
+
+Con el paso 3, el primer comando de devutils (o de `docker`) despierta el motor sin `sudo` y tarda un par de segundos más; si tarda más de 3 segundos en responder, ese primer comando falla y basta con repetirlo.
+
+Los contenedores, imágenes y volúmenes de Docker Desktop viven en su máquina virtual y el motor nativo no los ve. Los dos motores pueden convivir: `docker context use desktop-linux` vuelve a Docker Desktop y `docker context use default` usa el nativo. Para llevar un volumen con datos (por ejemplo, una base de datos) de uno a otro:
+
+```sh
+v=nombre_del_volumen
+docker --context desktop-linux run --rm -v $v:/v -v "$PWD":/b alpine tar czf /b/$v.tgz -C /v .
+docker --context default volume create $v
+docker --context default run --rm -v $v:/v -v "$PWD":/b alpine tar xzf /b/$v.tgz -C /v
+```
+
+Las imágenes no hace falta copiarlas: se vuelven a descargar o se construyen con `devutils docker compose up <proyecto> --build`.
+
+Si el socket existe pero tu usuario no tiene permiso para abrirlo (por ejemplo, justo después del paso 2 sin haber vuelto a iniciar sesión), devutils lo dice así (`sin permiso`) en vez de tratar el motor como apagado, y no intenta arrancar nada.
+
+En Windows no hay motor nativo sin Docker Desktop, salvo instalando `docker-ce` dentro de WSL2 y usando la versión Linux de devutils desde WSL.
+
+## Configuración
+
+El archivo es opcional. Su ubicación es `os.UserConfigDir()/devutils/config.toml`:
+
+- Linux: `~/.config/devutils/config.toml`
+- Windows: `%AppData%\devutils\config.toml`
+
+Ejemplo con todas las claves y sus valores por defecto:
+
+```toml
+[engine]
+# Arranca Docker Desktop si está apagado.
+autostart = true
+
+[ui]
+# Cada cuánto se actualiza el panel.
+refresh_interval = "1s"
+# Por ahora solo existe "default".
+theme = "default"
+# Shell para «shell» y la tecla s; vacío = bash si existe, si no sh.
+shell = ""
+
+[compose.projects]
+# Proyectos que devutils conoce aunque no tengan contenedores, además de los
+# registrados con «compose add». Clave = nombre del proyecto en Compose.
+nexus_soft = "/home/usuario/proyectos/nexus_soft"
+```
+
+En `[compose.projects]` la clave tiene que ser el nombre del proyecto tal como lo usa Compose, porque devutils lo pasa con `docker compose -p <nombre>`: con otro nombre, Compose crearía un proyecto paralelo con volúmenes vacíos en vez de manejar el existente. Ese nombre es, en este orden, `COMPOSE_PROJECT_NAME` del archivo `.env` de la carpeta, la clave `name:` del archivo compose (la del override gana a la del archivo base) o el nombre de la carpeta (en minúsculas y solo con letras, números, `-` y `_`). `compose add` lo calcula solo siguiendo esas mismas reglas; si `name:` usa variables (`${…}`), toma el nombre de la carpeta.
+
+Las variables de entorno tienen prioridad sobre el archivo, y las opciones de la línea de comandos sobre ambos:
+
+| Variable | Clave equivalente |
+| --- | --- |
+| `DEVUTILS_ENGINE_AUTOSTART` | `engine.autostart` (`true` o `false`) |
+| `DEVUTILS_UI_REFRESH_INTERVAL` | `ui.refresh_interval` (por ejemplo `500ms`, `2s`) |
+| `DEVUTILS_UI_THEME` | `ui.theme` |
+| `DEVUTILS_UI_SHELL` | `ui.shell` |
+
+Los proyectos añadidos con `compose add` se guardan aparte, en `os.UserCacheDir()/devutils/projects.json` (en Linux, `~/.cache/devutils/projects.json`).
 
 ## Códigos de salida
 
 | Código | Significado |
 | --- | --- |
 | `0` | Todo bien |
-| `1` | Error general (por ejemplo, el motor no responde) |
-| `2` | Error de uso: opciones inválidas, nombre ambiguo, falta `--yes` sin terminal |
+| `1` | Error general (por ejemplo, el motor no responde o una acción falló) |
+| `2` | Error de uso: opciones inválidas, contenedor inexistente o ambiguo, falta `--yes` sin terminal |
 | `130` | Interrumpido con Ctrl+C |
 
 ## Desarrollo
@@ -198,3 +592,17 @@ make clean              # borra el binario y dist/
 ```
 
 `make lint` ejecuta staticcheck con `go run`, así que no hay que instalarlo; la configuración está en `staticcheck.conf`. El código (nombres y comentarios) está en inglés y todo lo que ve el usuario, en español.
+
+Organización del código:
+
+| Carpeta | Contenido |
+| --- | --- |
+| `cmd/devutils` | Punto de entrada: conecta las dependencias reales y traduce el error a código de salida |
+| `internal/cli` | Comandos de Cobra (uno o dos archivos por grupo de comandos) |
+| `internal/docker` | Lógica de Docker: la interfaz `Service`, su implementación con el SDK de Moby, endpoint, arranque del motor, Compose, plan de limpieza |
+| `internal/docker/dockertest` | Doble de `Service` para las pruebas |
+| `internal/tui` | Tema, menú y componentes reutilizables de la interfaz de terminal |
+| `internal/tui/dockerui` | El panel de Docker |
+| `internal/config` | Lectura de `config.toml` y de las variables `DEVUTILS_*` |
+| `internal/output` | Impresión de tablas, JSON y formatos (tamaños, porcentajes) |
+| `internal/exitcode` | Códigos de salida |
