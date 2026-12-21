@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -38,11 +39,18 @@ func newCleanCmd(deps Deps) *cobra.Command {
 			}
 			if len(plan.Items) == 0 {
 				e.info("Nada que limpiar.")
+				if e.json {
+					return e.printer.JSON(cleanResult{Plan: normalizePlan(plan)})
+				}
 				return nil
 			}
-			if !e.json {
-				printPlan(e, plan)
+			// The plan is always shown before anything is deleted. With
+			// --json it goes to stderr, so stdout keeps only the result.
+			planOut := e.printer.Out()
+			if e.json {
+				planOut = e.printer.ErrOut()
 			}
+			printPlan(planOut, plan)
 			if dryRun {
 				return nil
 			}
@@ -52,6 +60,11 @@ func newCleanCmd(deps Deps) *cobra.Command {
 			reclaimed, execErr := docker.ExecuteCleanPlan(ctx, svc, plan)
 			// Report what was freed even when some step failed.
 			e.info("✓ Liberados %s", output.Bytes(reclaimed))
+			if e.json {
+				if err := e.printer.JSON(cleanResult{Plan: normalizePlan(plan), Reclaimed: reclaimed}); err != nil {
+					return err
+				}
+			}
 			return execErr
 		},
 	}
@@ -62,6 +75,13 @@ func newCleanCmd(deps Deps) *cobra.Command {
 	f.BoolVar(&opts.BuildCache, "build-cache", false, "incluye la caché de build (ya forma parte de la limpieza por defecto)")
 	f.BoolVar(&dryRun, "dry-run", false, "solo muestra el plan, sin borrar nada")
 	return cmd
+}
+
+// cleanResult is the --json output of a real (not dry-run) cleanup: the
+// plan that was executed and the bytes the engine reported as freed.
+type cleanResult struct {
+	Plan      docker.CleanPlan `json:"plan"`
+	Reclaimed uint64           `json:"reclaimed"`
 }
 
 // normalizePlan makes the JSON contract stable: empty lists are [].
@@ -75,9 +95,8 @@ func normalizePlan(p docker.CleanPlan) docker.CleanPlan {
 	return p
 }
 
-// printPlan shows the plan on stdout, grouped by category.
-func printPlan(e *dockerEnv, plan docker.CleanPlan) {
-	out := e.printer.Out()
+// printPlan writes the plan for humans to out, grouped by category.
+func printPlan(out io.Writer, plan docker.CleanPlan) {
 	for _, cat := range plan.Categories {
 		var items []docker.CleanItem
 		var size int64

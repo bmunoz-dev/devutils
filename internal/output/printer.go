@@ -51,6 +51,9 @@ func (p *Printer) Mode() Mode { return p.mode }
 // Out returns the stdout writer.
 func (p *Printer) Out() io.Writer { return p.stdout }
 
+// ErrOut returns the stderr writer, for messages longer than one line.
+func (p *Printer) ErrOut() io.Writer { return p.stderr }
+
 // IsTTY reports whether stdout is an interactive terminal.
 func (p *Printer) IsTTY() bool {
 	f, ok := p.stdout.(*os.File)

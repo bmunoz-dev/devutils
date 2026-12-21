@@ -111,4 +111,38 @@ func TestClean_ExecuteErrorReportsReclaimed(t *testing.T) {
 	}
 }
 
+// Without --dry-run, --json still shows the plan (on stderr) before acting,
+// and stdout gets one object with the plan and what was freed.
+func TestClean_JSONShowsPlanAndResult(t *testing.T) {
+	h := cleanHarness(t)
+	if err := h.run("docker", "clean", "--json", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errBuf.String(), "Se liberarán") {
+		t.Errorf("stderr lacks the plan: %q", h.errBuf)
+	}
+	var got struct {
+		Plan      docker.CleanPlan `json:"plan"`
+		Reclaimed *uint64          `json:"reclaimed"`
+	}
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, h.out)
+	}
+	if len(got.Plan.Items) == 0 || got.Reclaimed == nil || *got.Reclaimed == 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// A script that forgets --yes sees the plan it would have run.
+func TestClean_JSONNoYesShowsPlan(t *testing.T) {
+	h := cleanHarness(t)
+	err := h.run("docker", "clean", "--json")
+	if exitcode.Code(err) != 2 {
+		t.Fatalf("Code = %d, err = %v", exitcode.Code(err), err)
+	}
+	if !strings.Contains(h.errBuf.String(), "Se liberarán") || h.out.Len() != 0 {
+		t.Errorf("stdout = %q, stderr = %q", h.out, h.errBuf)
+	}
+}
+
 var errTest = errors.New("fallo de prueba")
