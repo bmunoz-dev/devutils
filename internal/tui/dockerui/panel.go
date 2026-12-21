@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -72,12 +74,13 @@ type status struct {
 // Panel is the root Bubble Tea model of the Docker panel. Use it through a
 // pointer: Update changes it in place and returns the same pointer.
 type Panel struct {
-	deps   Deps
-	theme  tui.Theme
-	keys   keyMap
-	ctx    context.Context // cancelled by Close; parent of every engine call
-	cancel context.CancelFunc
-	stats  *statsManager
+	deps    Deps
+	theme   tui.Theme
+	keys    keyMap
+	termErr io.Writer       // the terminal's stderr, for commands run with tea.ExecProcess
+	ctx     context.Context // cancelled by Close; parent of every engine call
+	cancel  context.CancelFunc
+	stats   *statsManager
 
 	width, height int
 	tab           tab
@@ -130,6 +133,7 @@ func NewPanel(d Deps) *Panel {
 		deps:      d,
 		theme:     d.Theme,
 		keys:      newKeyMap(),
+		termErr:   os.Stderr,
 		ctx:       ctx,
 		cancel:    cancel,
 		stats:     newStatsManager(ctx, d.Svc),

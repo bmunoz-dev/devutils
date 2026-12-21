@@ -3,7 +3,10 @@ package dockerui
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
+	"strings"
+	"sync"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -101,10 +104,58 @@ func (p *Panel) askDown(pr docker.Project) {
 // runCompose hands the terminal to `docker compose <action>` in the
 // project's folder.
 func (p *Panel) runCompose(pr docker.Project, action docker.ComposeAction, opts docker.ComposeOpts, follow bool) tea.Cmd {
+	return tea.ExecProcess(p.composeCommand(pr, action, opts, follow))
+}
+
+// composeCommand prepares the command for runCompose and the callback that
+// turns its end into a composeDoneMsg.
+//
+// The panel comes back as soon as Compose exits, so whatever Compose printed
+// on the terminal disappears behind the panel. To still say why it failed,
+// its stderr also goes to a lastLine, whose content becomes the status.
+// (tea.ExecProcess only sets the command's stdio when it is unset, so this
+// writer is kept.)
+func (p *Panel) composeCommand(pr docker.Project, action docker.ComposeAction, opts docker.ComposeOpts, follow bool) (*exec.Cmd, tea.ExecCallback) {
 	cmd := p.deps.Compose.Runner.Command(p.ctx, pr.WorkingDir, docker.ComposeArgs(pr, action, opts)...)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return composeDoneMsg{project: pr, action: action, follow: follow, err: err}
-	})
+	tail := &lastLine{}
+	cmd.Stderr = io.MultiWriter(p.termErr, tail)
+	return cmd, func(err error) tea.Msg {
+		return composeDoneMsg{project: pr, action: action, follow: follow, err: err, stderr: tail.String()}
+	}
+}
+
+// lastLine is an io.Writer that remembers the last non-empty line written
+// to it (lines end at "\n" or "\r"); an unfinished line counts too.
+type lastLine struct {
+	mu      sync.Mutex
+	last    string
+	partial []byte
+}
+
+func (l *lastLine) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, c := range b {
+		if c != '\n' && c != '\r' {
+			l.partial = append(l.partial, c)
+			continue
+		}
+		if line := strings.TrimSpace(string(l.partial)); line != "" {
+			l.last = line
+		}
+		l.partial = l.partial[:0]
+	}
+	return len(b), nil
+}
+
+// String returns the last non-empty line.
+func (l *lastLine) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if line := strings.TrimSpace(string(l.partial)); line != "" {
+		return line
+	}
+	return l.last
 }
 
 // composeLabels are the status texts of each action: done and failed.
@@ -124,8 +175,12 @@ func (p *Panel) onComposeDone(msg composeDoneMsg) tea.Cmd {
 		text := msg.err.Error()
 		var exitErr *exec.ExitError
 		if errors.As(msg.err, &exitErr) {
-			// Compose already printed why on the terminal.
-			text = fmt.Sprintf("terminó con código %d", exitErr.ExitCode())
+			// Compose ran and failed: its last stderr line usually says why
+			// ("Bind for 0.0.0.0:5432 failed…"); the exit code is the fallback.
+			text = msg.stderr
+			if text == "" {
+				text = fmt.Sprintf("terminó con código %d", exitErr.ExitCode())
+			}
 		}
 		p.status = status{text: labels[1] + name + ": " + text, err: true}
 	} else {

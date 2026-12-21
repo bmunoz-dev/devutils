@@ -94,12 +94,14 @@ type cleanDoneMsg struct {
 
 // composeDoneMsg reports that a docker compose command (run on the terminal
 // with tea.ExecProcess) finished. follow asks to open the logs of the
-// project afterwards (up wizard).
+// project afterwards (up wizard); stderr is the last line Compose wrote to
+// stderr, shown when it failed.
 type composeDoneMsg struct {
 	project docker.Project
 	action  docker.ComposeAction
 	follow  bool
 	err     error
+	stderr  string
 }
 
 // registryMsg carries the project registry after remembering a project; err

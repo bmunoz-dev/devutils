@@ -19,10 +19,13 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/tui"
 )
 
-// stubRunner is a docker.Runner that never starts a process.
+// stubRunner is a docker.Runner that never starts docker. Command records
+// the arguments and returns `true`, or what script builds (tests that need
+// a command with some output or exit status).
 type stubRunner struct {
 	lookErr  error
 	commands [][]string
+	script   func() *exec.Cmd
 }
 
 func (r *stubRunner) Run(context.Context, string, []string, io.Writer, io.Writer) error { return nil }
@@ -30,6 +33,9 @@ func (r *stubRunner) LookPath() error                                           
 func (r *stubRunner) RunRaw(context.Context, string, ...string) error                   { return nil }
 func (r *stubRunner) Command(_ context.Context, _ string, args ...string) *exec.Cmd {
 	r.commands = append(r.commands, args)
+	if r.script != nil {
+		return r.script()
+	}
 	return exec.Command("true")
 }
 

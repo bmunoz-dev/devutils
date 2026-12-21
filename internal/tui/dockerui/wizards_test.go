@@ -8,8 +8,12 @@ package dockerui
 // at the rendered view and at the calls recorded by the fake engine.
 
 import (
+	"fmt"
+	"io"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -364,4 +368,51 @@ func TestNewModes_RenderFitsWindow(t *testing.T) {
 		check(t, p)
 	})
 	t.Run("palette", func(t *testing.T) { p := setup(t); press(t, p, "/"); check(t, p) })
+}
+
+// runComposeCommand runs what runCompose would hand to tea.ExecProcess, the
+// way the program would, and feeds the result back to the panel.
+func runComposeCommand(t *testing.T, p *Panel, pr docker.Project, action docker.ComposeAction) {
+	t.Helper()
+	cmd, done := p.composeCommand(pr, action, docker.ComposeOpts{}, false)
+	_, next := p.Update(done(cmd.Run()))
+	drain(t, p, next)
+}
+
+func TestComposeFailure_ShowsLastStderrLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	runner := &stubRunner{script: func() *exec.Cmd {
+		return exec.Command("sh", "-c",
+			`echo "Network legacy_default  Creating" >&2; `+
+				`printf "Error response from daemon: Bind for 0.0.0.0:5432 failed: port is already allocated\n\n" >&2; exit 1`)
+	}}
+	p, _ := composePanel(t, runner)
+	p.termErr = io.Discard // keep the test output clean
+	runComposeCommand(t, p, docker.Project{Name: "legacy", WorkingDir: "/src/legacy"}, docker.ActionUp)
+
+	want := "No se pudo levantar legacy: Error response from daemon: Bind for 0.0.0.0:5432 failed: port is already allocated"
+	if p.status.text != want || !p.status.err {
+		t.Errorf("status = %q (err=%v), want %q", p.status.text, p.status.err, want)
+	}
+
+	// Without anything on stderr the exit code is all there is to say.
+	runner.script = func() *exec.Cmd { return exec.Command("sh", "-c", "exit 3") }
+	runComposeCommand(t, p, docker.Project{Name: "legacy", WorkingDir: "/src/legacy"}, docker.ActionDown)
+	if want := "No se pudo bajar legacy: terminó con código 3"; p.status.text != want {
+		t.Errorf("status = %q, want %q", p.status.text, want)
+	}
+}
+
+func TestLastLine(t *testing.T) {
+	var l lastLine
+	fmt.Fprint(&l, "uno\ndos")
+	if got := l.String(); got != "dos" {
+		t.Errorf("unfinished line: got %q", got)
+	}
+	fmt.Fprint(&l, " y tres\r\n  \n")
+	if got := l.String(); got != "dos y tres" {
+		t.Errorf("blank lines must not replace the last one: got %q", got)
+	}
 }
