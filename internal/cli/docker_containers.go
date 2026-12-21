@@ -26,6 +26,7 @@ func newPsCmd(deps Deps) *cobra.Command {
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			svc, err := e.ready(cmd.Context())
 			if err != nil {
 				return err
@@ -103,6 +104,7 @@ func newLogsCmd(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			svc, err := e.ready(ctx)
 			if err != nil {
 				return err
@@ -171,6 +173,7 @@ func newLifecycleCmd(deps Deps, a lifecycleAction) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			svc, err := e.ready(ctx)
 			if err != nil {
 				return err
@@ -209,6 +212,7 @@ func newRmCmd(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			svc, err := e.ready(ctx)
 			if err != nil {
 				return err
@@ -258,6 +262,7 @@ func newStatsCmd(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			svc, err := e.ready(ctx)
 			if err != nil {
 				return err
@@ -339,6 +344,7 @@ func newShellCmd(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			e := newDockerEnv(deps, cmd)
+			defer e.close()
 			// Check the terminal first: it needs no engine and fails fast in scripts.
 			if !isTTY(deps) {
 				return usageErrorf("«shell» necesita una terminal interactiva")

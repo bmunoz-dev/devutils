@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 
 	"github.com/spf13/cobra"
@@ -100,6 +101,14 @@ func (e *dockerEnv) connect() error {
 	}
 	e.cfg, e.endpoint, e.svc, e.runner = cfg, ep, svc, d.NewRunner(ep)
 	return nil
+}
+
+// close releases the Service when it holds resources (the real Engine keeps
+// an HTTP client); commands defer it right after newDockerEnv.
+func (e *dockerEnv) close() {
+	if c, ok := e.svc.(io.Closer); ok {
+		_ = c.Close()
+	}
 }
 
 // controller returns the engine controller; call after connect. Its progress

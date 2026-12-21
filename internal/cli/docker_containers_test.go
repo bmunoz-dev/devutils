@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
+	"github.com/bmunoz-dev/devutils/internal/docker/dockertest"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
 )
 
@@ -262,5 +263,33 @@ func TestShell_NoDockerCLI(t *testing.T) {
 	err := h.run("docker", "shell", "api")
 	if exitcode.Code(err) != 1 || !strings.Contains(err.Error(), "docker") {
 		t.Errorf("err = %v (code %d)", err, exitcode.Code(err))
+	}
+}
+
+// closingService is a Fake that counts Close calls, like the real Engine
+// whose HTTP client must be released after each command.
+type closingService struct {
+	*dockertest.Fake
+	closed int
+}
+
+func (c *closingService) Close() error { c.closed++; return nil }
+
+func TestDocker_ClosesServiceAfterCommand(t *testing.T) {
+	for _, args := range [][]string{
+		{"docker", "ps"},
+		{"docker", "ps", "--no-start"},
+		{"docker", "engine", "status"},
+	} {
+		h := newHarness(t)
+		svc := &closingService{Fake: h.svc}
+		h.deps.NewService = func(docker.Endpoint) (docker.Service, error) { return svc, nil }
+		if args[len(args)-1] == "--no-start" {
+			h.svc.PingFailures = 100 // error path must close too
+		}
+		_ = h.run(args...)
+		if svc.closed != 1 {
+			t.Errorf("%v: Close called %d times, want 1", args, svc.closed)
+		}
 	}
 }

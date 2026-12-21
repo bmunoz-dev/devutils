@@ -27,6 +27,7 @@ func newEngineCmd(deps Deps) *cobra.Command {
 			Args:  noArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				e := newDockerEnv(deps, cmd)
+				defer e.close()
 				if err := e.connect(); err != nil {
 					return err
 				}
@@ -53,6 +54,7 @@ func newEngineCmd(deps Deps) *cobra.Command {
 			Args:  noArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				e := newDockerEnv(deps, cmd)
+				defer e.close()
 				if err := e.connect(); err != nil {
 					return err
 				}
@@ -74,6 +76,7 @@ func newEngineCmd(deps Deps) *cobra.Command {
 			Args:  noArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				e := newDockerEnv(deps, cmd)
+				defer e.close()
 				if err := e.connect(); err != nil {
 					return err
 				}

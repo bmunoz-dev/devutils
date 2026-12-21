@@ -33,9 +33,9 @@ func main() {
 		Stdin:   os.Stdin,
 		Env:     os.Getenv,
 		Version: version,
-		// NewService stays nil until the Moby adapter exists; docker
-		// commands say so instead of failing obscurely.
-		NewRunner: docker.NewExecRunner,
+		// The real engine client, over the official Moby SDK.
+		NewService: func(ep docker.Endpoint) (docker.Service, error) { return docker.NewEngine(ep) },
+		NewRunner:  docker.NewExecRunner,
 		ResolveEP: func() (docker.Endpoint, error) {
 			return docker.ResolveEndpoint(os.Getenv, docker.DefaultDockerConfigDir(os.Getenv), runtime.GOOS)
 		},
