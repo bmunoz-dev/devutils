@@ -75,7 +75,7 @@ Con `<tab>` se completan los comandos, las opciones y también los nombres reale
 | `dvu dlog`, `drestart`, `drm` | Todos los contenedores |
 | `dvu dsh`, `dstop`, `dstat` | Los que están en ejecución |
 | `dvu dstart` | Los detenidos |
-| `dvu dimg rm` | Las imágenes locales |
+| `dvu drun`, `dimg rm` | Las imágenes locales |
 | `dvu dcomp up`, `down`, `logs`… | Los proyectos de Compose conocidos |
 | `dvu dup` | Los proyectos conocidos y, si ninguno coincide, carpetas |
 | `dvu dcomp add` | Carpetas |
@@ -122,7 +122,7 @@ Valen en todos los comandos:
 | `--json` | Salida en JSON (claves en `snake_case`, contrato estable; las listas vacías son `[]`, nunca `null`) |
 | `--no-color` | Desactiva los colores |
 | `-q`, `--quiet` | Solo muestra errores |
-| `-v`, `--verbose` | Reservada para el futuro: aún no cambia la salida |
+| `--verbose` | Reservada para el futuro: aún no cambia la salida |
 | `-y`, `--yes` | Responde sí a las confirmaciones |
 | `--no-start` | No arranca el motor si está apagado |
 | `-h`, `--help` | Muestra la ayuda del comando |
@@ -157,6 +157,7 @@ Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#a
 | [`devutils docker images pull`](#devutils-docker-images-pull) | Descarga una imagen |
 | [`devutils docker images rm`](#devutils-docker-images-rm) | Elimina imágenes |
 | [`devutils docker up`](#devutils-docker-up) | Levanta el proyecto de la carpeta actual |
+| [`devutils docker run`](#devutils-docker-run) | Crea un contenedor desde una imagen |
 | [`devutils docker compose ls`](#devutils-docker-compose-ls) | Proyectos de Compose |
 | [`devutils docker compose add`](#devutils-docker-compose-add) | Registra un proyecto |
 | [`devutils docker compose up`](#devutils-docker-compose-up) | Levanta un proyecto |
@@ -353,6 +354,29 @@ devutils docker up ~/personal/portfolio-api  # una carpeta
 
 El argumento se interpreta en este orden: nombre exacto de un proyecto conocido, carpeta y comienzo del nombre de un proyecto. Para forzar la carpeta, escribe `./nombre`. Si la carpeta ya se usa con otro nombre de proyecto, lo conserva; y si su nombre lo tienen los contenedores de otra carpeta, se detiene con código 2 para no reemplazarlos.
 
+### `devutils docker run`
+
+Crea un contenedor a partir de una imagen y lo arranca en segundo plano. Si la imagen no está en el equipo, la descarga. Sirve para pruebas rápidas; para algo que vayas a repetir conviene un archivo compose y [`up`](#devutils-docker-up). Necesita el CLI de Docker (`docker`) en el `PATH`.
+
+```sh
+devutils docker run <imagen> [opciones] [-- comando...]
+```
+
+| Opción | Efecto |
+| --- | --- |
+| `--name nombre` | Nombre del contenedor (si falta, Docker inventa uno) |
+| `-p`, `--publish equipo:contenedor` | Publica un puerto; se puede repetir |
+| `-e`, `--env CLAVE=valor` | Variable de entorno; se puede repetir. Solo `CLAVE` copia el valor de tu terminal |
+| `-v`, `--volume origen:destino` | Monta un volumen con nombre o una carpeta (`./datos:/datos`); se puede repetir |
+| `--rm` | Elimina el contenedor cuando termine |
+
+```sh
+devutils docker run postgres:17 --name db -p 5433:5432 -e POSTGRES_PASSWORD=dev -v datos:/var/lib/postgresql/data
+devutils docker run alpine --rm -- sleep 60     # otro comando en lugar del de la imagen
+```
+
+Espera un segundo antes de confirmar: si el contenedor se detiene enseguida, lo dice y muestra cómo ver sus logs. Si no puede arrancar (por ejemplo, porque el puerto está ocupado), Docker lo deja creado con su nombre; devutils muestra cómo eliminarlo. Con `--json` imprime el contenedor con las mismas claves que [`ps`](#devutils-docker-ps). Para las demás opciones de Docker, usa `docker run`.
+
 ### `devutils docker compose ls`
 
 Lista los proyectos de Compose conocidos con su estado (`en ejecución`, `en ejecución parcial`, `detenido` o `bajado`), cuántos contenedores tienen y su carpeta. Un proyecto es conocido si:
@@ -491,6 +515,7 @@ devutils docker engine stop
 | `dvu dsh` | `devutils docker shell` |
 | `dvu dimg` | `devutils docker images` (también `dimg pull` y `dimg rm`) |
 | `dvu dup` | `devutils docker up` |
+| `dvu drun` | `devutils docker run` |
 | `dvu dcomp` | `devutils docker compose` (`dcomp ls`, `dcomp up`…) |
 | `dvu dclean` | `devutils docker clean` |
 | `dvu dstatus` | `devutils docker engine status` |

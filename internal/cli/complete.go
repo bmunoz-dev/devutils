@@ -105,8 +105,8 @@ func completeProjectsOrFolders(deps Deps) cobra.CompletionFunc {
 }
 
 // completeImages suggests the tags of the local images.
-func completeImages(deps Deps) cobra.CompletionFunc {
-	return completeFrom(deps, -1, func(ctx context.Context, e *dockerEnv) []string {
+func completeImages(deps Deps, maxArgs int) cobra.CompletionFunc {
+	return completeFrom(deps, maxArgs, func(ctx context.Context, e *dockerEnv) []string {
 		list, err := e.svc.ListImages(ctx)
 		if err != nil {
 			return nil

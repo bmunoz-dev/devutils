@@ -14,7 +14,7 @@ import (
 var dockerShortcuts = map[string]string{
 	"dps": "ps", "dlog": "logs", "dstart": "start", "dstop": "stop",
 	"drestart": "restart", "drm": "rm", "dstat": "stats", "dsh": "shell",
-	"dimg": "images", "dup": "up", "dcomp": "compose", "dclean": "clean", "deng": "engine",
+	"dimg": "images", "dup": "up", "drun": "run", "dcomp": "compose", "dclean": "clean", "deng": "engine",
 }
 
 func child(t *testing.T, parent *cobra.Command, name string) *cobra.Command {

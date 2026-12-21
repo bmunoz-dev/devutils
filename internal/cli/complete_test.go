@@ -36,6 +36,8 @@ func TestComplete_Arguments(t *testing.T) {
 		{[]string{"drestart", ""}, "api db old :4"},
 		{[]string{"drm", ""}, "api db old :4"},
 		{[]string{"dimg", "rm", ""}, "app:1 postgres:16 :4"},
+		{[]string{"drun", ""}, "app:1 postgres:16 :4"},
+		{[]string{"drun", "app:1", ""}, ":4"},
 		{[]string{"dcomp", "up", ""}, "shop :4"},
 		{[]string{"dup", ""}, "shop :4"},
 		{[]string{"dup", "./"}, ":16"}, // folders

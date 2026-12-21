@@ -43,6 +43,9 @@ type Deps struct {
 	// EngineTimeout and EnginePollEvery tune the engine autostart wait;
 	// zero means the defaults (90 s and 1 s). Tests make them tiny.
 	EngineTimeout, EnginePollEvery time.Duration
+	// RunSettle is how long `docker run` watches a new container before
+	// reporting it as running; zero means the default (1 s).
+	RunSettle time.Duration
 	// DesktopSettings are Docker Desktop's settings files, read before
 	// autostarting it to warn when it will open its window (see
 	// docker.DesktopSettingsFiles). Empty means "do not check"; tests leave
@@ -122,7 +125,8 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	pf.Bool("json", false, "salida en JSON")
 	pf.Bool("no-color", false, "desactiva los colores")
 	pf.BoolP("quiet", "q", false, "solo muestra errores")
-	pf.BoolP("verbose", "v", false, "salida detallada (reservado; aún no cambia la salida)")
+	// No -v: in `docker run` it means --volume, as in Docker itself.
+	pf.Bool("verbose", false, "salida detallada (reservado; aún no cambia la salida)")
 	pf.BoolP("yes", "y", false, "responde sí a las confirmaciones")
 	pf.Bool("no-start", false, "no arranca el motor de Docker si está apagado")
 

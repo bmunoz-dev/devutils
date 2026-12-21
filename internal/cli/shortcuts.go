@@ -38,6 +38,7 @@ func addDockerShortcuts(root *cobra.Command, deps Deps) {
 		{"dsh", newShellCmd(deps)},
 		{"dimg", newImagesCmd(deps)},
 		{"dup", newUpCmd(deps)},
+		{"drun", newRunCmd(deps)},
 		{"dcomp", newComposeCmd(deps)},
 		{"dclean", newCleanCmd(deps)},
 		{"deng", newEngineCmd(deps)},

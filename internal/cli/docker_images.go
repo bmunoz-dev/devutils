@@ -92,7 +92,7 @@ func newImagesRmCmd(deps Deps) *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:               "rm <imagen>...",
-		ValidArgsFunction: completeImages(deps),
+		ValidArgsFunction: completeImages(deps, -1),
 		Short:             "Elimina imágenes (pide confirmación)",
 		Args:              needArgs(1, -1),
 		RunE: func(cmd *cobra.Command, args []string) error {

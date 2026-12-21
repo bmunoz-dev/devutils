@@ -51,13 +51,17 @@ type fakeRunner struct {
 	commands  [][]string
 	lookErr   error
 	commandFn func(args []string) *exec.Cmd
+	runFn     func(args []string, stdout io.Writer) error // optional behavior of Run
 }
 
-func (r *fakeRunner) Run(_ context.Context, dir string, args []string, _, _ io.Writer) error {
+func (r *fakeRunner) Run(_ context.Context, dir string, args []string, stdout, _ io.Writer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runDirs = append(r.runDirs, dir)
 	r.runs = append(r.runs, args)
+	if r.runFn != nil {
+		return r.runFn(args, stdout)
+	}
 	return nil
 }
 func (r *fakeRunner) LookPath() error { return r.lookErr }
@@ -117,6 +121,7 @@ func newHarness(t *testing.T) *harness {
 		GOOS:            "linux",
 		EngineTimeout:   2 * time.Second,
 		EnginePollEvery: time.Millisecond,
+		RunSettle:       time.Millisecond,
 	}
 	return h
 }
