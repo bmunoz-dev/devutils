@@ -148,6 +148,7 @@ Archivo `config.toml` en `os.UserConfigDir()/devutils/`: `~/.config/devutils/` e
     - Con un contexto de Docker Desktop, en Linux y Windows: `docker desktop start` (CLI de Desktop), que arranca el motor sin abrir el panel gráfico si la opción de abrir el Dashboard al iniciar está desactivada; el README lo indica.
     - Fallback en Linux: `systemctl --user start docker-desktop`.
     - Con Docker Engine nativo (servicio de sistema que necesita sudo): no se intenta. Se muestra el comando `sudo systemctl start docker` para que bmunoz lo ejecute.
+    - En Windows, sin contexto de Desktop, solo se usa `docker desktop` si el socket es `docker_engine` o `dockerDesktop*`. Con cualquier otro motor (por ejemplo, `docker-ce` en WSL2 por TCP) no se intenta y se pide iniciarlo a mano: encender o apagar Desktop actuaría sobre un motor distinto. (Corregido el 2026-12-22; antes se usaba Desktop siempre.)
   - Configurable con `engine.autostart` (por defecto `true`) y el flag `--no-start`.
   - Comandos explícitos `devutils docker engine start|stop|status`. `stop` sirve para liberar la RAM de la VM de Desktop al terminar.
 - **Limpieza**: el valor por defecto es conservador.

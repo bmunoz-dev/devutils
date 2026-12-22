@@ -111,16 +111,36 @@ func (c *EngineController) Status(ctx context.Context) EngineStatus {
 }
 
 // desktopManaged reports whether `docker desktop start/stop` is the way to
-// control this engine. On Windows Docker Desktop also serves the default
-// docker_engine pipe, so a non-Desktop endpoint there is still worth trying.
+// control this engine. On Windows the endpoint may be one of Docker Desktop's
+// pipes without a Desktop context (no context at all, or DOCKER_HOST). Any
+// other engine, e.g. docker-ce inside WSL2, is not ours to start or stop:
+// doing it through Docker Desktop would act on a different engine.
 func (c *EngineController) desktopManaged() bool {
-	return c.Endpoint.IsDesktop || c.GOOS == "windows"
+	return c.Endpoint.IsDesktop || (c.GOOS == "windows" && isDesktopPipe(c.Endpoint.Host))
+}
+
+// isDesktopPipe reports whether host is a named pipe Docker Desktop serves:
+// the standard docker_engine or its own dockerDesktop* ones. Another engine
+// could also listen on docker_engine and the address alone cannot tell them
+// apart; Docker Desktop is by far the usual owner.
+func isDesktopPipe(host string) bool {
+	// Windows ignores case in pipe names and accepts both kinds of slash.
+	host = strings.ToLower(strings.ReplaceAll(host, `\`, "/"))
+	pipe, ok := strings.CutPrefix(host, "npipe:////./pipe/")
+	return ok && (pipe == "docker_engine" || strings.HasPrefix(pipe, "dockerdesktop"))
 }
 
 // manualHint is the Spanish instruction for starting or stopping the engine
 // by hand. action is "start" or "stop".
 func (c *EngineController) manualHint(action string) string {
 	if c.GOOS == "windows" {
+		if !c.desktopManaged() {
+			verb := "inicia"
+			if action == "stop" {
+				verb = "detén"
+			}
+			return verb + " por tu cuenta el motor de «" + c.Endpoint.Host + "»"
+		}
 		if action == "stop" {
 			return "cierra Docker Desktop"
 		}
@@ -266,7 +286,7 @@ func (c *EngineController) ctxError(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Stop shuts Docker Desktop down. Native engines must be stopped by the user.
+// Stop shuts Docker Desktop down. Any other engine must be stopped by the user.
 func (c *EngineController) Stop(ctx context.Context) error {
 	if !c.desktopManaged() {
 		return c.needsManual("stop", "")

@@ -179,20 +179,82 @@ func TestStart_NativeEngineNeedsManual(t *testing.T) {
 	}
 }
 
-func TestStart_WindowsNonDesktopTriesDesktop(t *testing.T) {
-	r, p := &fakeRunner{}, &fakePinger{}
-	c, _ := newController(r, p, "windows", false)
-	if err := c.Start(context.Background()); err != nil {
+// Without a context, or with DOCKER_HOST naming one of Docker Desktop's
+// pipes, IsDesktop is false, yet Docker Desktop is what serves the engine.
+func TestWindows_DesktopPipesUseDockerDesktop(t *testing.T) {
+	for _, host := range []string{
+		"npipe:////./pipe/docker_engine",
+		"npipe:////./pipe/dockerDesktopLinuxEngine",
+		"npipe:////./pipe/dockerDesktopWindowsEngine",
+		"npipe:////./pipe/DOCKER_ENGINE", // pipe names are case-insensitive
+		`npipe://\\.\pipe\docker_engine`,
+	} {
+		t.Run(host, func(t *testing.T) {
+			r := &fakeRunner{}
+			c, _ := newController(r, &fakePinger{}, "windows", false)
+			c.Endpoint.Host = host
+			if err := c.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Stop(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.dockerCalls) != 2 ||
+				strings.Join(r.dockerCalls[0], " ") != "desktop start --detach" ||
+				strings.Join(r.dockerCalls[1], " ") != "desktop stop" {
+				t.Fatalf("docker calls = %v", r.dockerCalls)
+			}
+		})
+	}
+}
+
+// An engine that is not Docker Desktop's (e.g. docker-ce inside WSL2) must
+// never start or stop Docker Desktop, which would be a different engine.
+func TestWindows_OtherEnginesNeedManual(t *testing.T) {
+	for _, host := range []string{
+		"tcp://localhost:2375",
+		"tcp://localhost:2375/docker_engine", // not a pipe, whatever its path
+		"npipe:////./pipe/docker_wsl",
+	} {
+		t.Run(host, func(t *testing.T) {
+			r := &fakeRunner{}
+			c, _ := newController(r, &fakePinger{failures: -1}, "windows", false)
+			c.Endpoint.Host = host
+
+			err := c.EnsureRunning(context.Background(), true)
+			want := "Docker no está corriendo y devutils no puede iniciarlo: inicia por tu cuenta el motor de «" + host + "»"
+			if !errors.Is(err, ErrNeedsManualStart) || err.Error() != want {
+				t.Errorf("start: err = %v, want %q", err, want)
+			}
+			err = c.Stop(context.Background())
+			want = "devutils no puede detener Docker: detén por tu cuenta el motor de «" + host + "»"
+			if !errors.Is(err, ErrNeedsManualStart) || err.Error() != want {
+				t.Errorf("stop: err = %v, want %q", err, want)
+			}
+			if len(r.dockerCalls)+len(r.rawCalls) != 0 {
+				t.Errorf("must not run anything, got %v %v", r.dockerCalls, r.rawCalls)
+			}
+		})
+	}
+}
+
+// Once such an engine is up, devutils uses it like any other.
+func TestWindows_OtherEngineAlreadyUp(t *testing.T) {
+	r := &fakeRunner{}
+	c, _ := newController(r, &fakePinger{}, "windows", false)
+	c.Endpoint.Host = "tcp://localhost:2375"
+	if err := c.EnsureRunning(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.dockerCalls) != 1 || r.dockerCalls[0][0] != "desktop" {
-		t.Fatalf("docker calls = %v", r.dockerCalls)
+	if len(r.dockerCalls)+len(r.rawCalls) != 0 {
+		t.Fatalf("runner must not be used, got %v %v", r.dockerCalls, r.rawCalls)
 	}
 }
 
 func TestStart_WindowsFailureNeedsManual(t *testing.T) {
 	r := &fakeRunner{runErr: errors.New("exit 1"), runOutput: "  no such command  \n"}
 	c, _ := newController(r, &fakePinger{}, "windows", false)
+	c.Endpoint.Host = "npipe:////./pipe/docker_engine"
 	err := c.Start(context.Background())
 	if !errors.Is(err, ErrNeedsManualStart) {
 		t.Fatalf("err = %v", err)

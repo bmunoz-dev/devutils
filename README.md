@@ -1,6 +1,6 @@
 # devutils
 
-devutils es una colección de utilidades de desarrollo para la terminal. La primera es un ayudante de Docker: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Funciona en Linux (con Docker Desktop o con el motor nativo) y en Windows (con Docker Desktop). Si Docker Desktop está apagado, puede arrancarlo por ti.
+devutils es una colección de utilidades de desarrollo para la terminal. La primera es un ayudante de Docker: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Funciona en Linux (con Docker Desktop o con el motor nativo) y en Windows (con Docker Desktop o con otro motor accesible, por ejemplo uno en WSL2). Si Docker Desktop está apagado, puede arrancarlo por ti.
 
 Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las utilidades. Hoy solo Docker está disponible; Markdown → HTML, Generador de tests, Monitor de rendimiento y Analizador de logs aparecen como «próximamente».
 
@@ -497,7 +497,7 @@ devutils docker engine status --json
 
 ### `devutils docker engine start`
 
-Arranca el motor y espera a que responda, aunque `engine.autostart` sea `false`. Solo puede hacerlo con Docker Desktop (`docker desktop start`); con el motor nativo indica el comando a ejecutar (`sudo systemctl start docker`). Si el motor ya está corriendo, lo dice y no hace nada.
+Arranca el motor y espera a que responda, aunque `engine.autostart` sea `false`. Solo puede hacerlo con Docker Desktop (`docker desktop start`); con el motor nativo de Linux indica el comando a ejecutar (`sudo systemctl start docker`) y, en Windows con [otro motor](#en-windows-sin-docker-desktop), pide que lo inicies por tu cuenta. Si el motor ya está corriendo, lo dice y no hace nada.
 
 ```sh
 devutils docker engine start
@@ -505,7 +505,7 @@ devutils docker engine start
 
 ### `devutils docker engine stop`
 
-Detiene Docker Desktop (`docker desktop stop`). Con el motor nativo indica el comando a ejecutar (`sudo systemctl stop docker`).
+Detiene Docker Desktop (`docker desktop stop`). Con el motor nativo de Linux indica el comando a ejecutar (`sudo systemctl stop docker`) y, en Windows con [otro motor](#en-windows-sin-docker-desktop), pide que lo detengas por tu cuenta; nunca apaga Docker Desktop en su lugar.
 
 ```sh
 devutils docker engine stop
@@ -592,6 +592,8 @@ devutils usa el mismo motor que el CLI de Docker. Lo decide así, en este orden:
 
 Si Docker Desktop está apagado, devutils lo arranca (`docker desktop start`) y espera a que responda. Docker Desktop abre su ventana cada vez que arranca, lo arranque quien lo arranque, salvo que desactives *Open Docker Dashboard when Docker Desktop starts* en Settings → General. Antes de arrancarlo, devutils lee esa opción (no la cambia) y, si sigue activada, avisa por stderr, o bajo el indicador de espera en el panel. Aun con la opción desactivada, Docker Desktop muestra su icono en la barra del sistema mientras corre, porque el motor vive dentro de su máquina virtual.
 
+En Windows, devutils considera que el motor es de Docker Desktop si el contexto activo es suyo (por ejemplo `desktop-linux`) o si el socket es `docker_engine` o uno de los `dockerDesktop…`. Si otro motor usa el nombre `docker_engine`, no puede distinguirlo y lo trata como Docker Desktop.
+
 ### Con el motor nativo (sin Docker Desktop)
 
 En Linux, devutils funciona igual con Docker Engine instalado directamente (el paquete `docker-ce`, sin máquina virtual). Lo único que cambia es que no puede arrancar ni detener ese motor, porque haría falta `sudo`; en su lugar muestra el comando que hay que ejecutar.
@@ -630,7 +632,23 @@ Las imágenes no hace falta copiarlas: se vuelven a descargar o se construyen co
 
 Si el socket existe pero tu usuario no tiene permiso para abrirlo (por ejemplo, justo después del paso 2 sin haber vuelto a iniciar sesión), devutils lo dice así (`sin permiso`) en vez de tratar el motor como apagado, y no intenta arrancar nada.
 
-En Windows no hay motor nativo sin Docker Desktop, salvo instalando `docker-ce` dentro de WSL2 y usando la versión Linux de devutils desde WSL.
+### En Windows sin Docker Desktop
+
+Con `docker-ce` instalado dentro de WSL2 hay dos opciones:
+
+- **Usar la versión Linux de devutils desde WSL** (la más sencilla). Funciona como se explica en el apartado anterior.
+- **Usar `devutils.exe` contra ese motor**, si lo tienes expuesto a Windows por TCP sin TLS o por un *named pipe*. Se indica con un contexto o con `DOCKER_HOST`:
+
+```powershell
+$env:DOCKER_HOST = "tcp://localhost:2375"
+devutils docker engine status
+```
+
+Con la segunda opción, ten en cuenta:
+
+- devutils no arranca ni detiene ese motor: si está apagado, pide que lo inicies por tu cuenta y no toca Docker Desktop. Lo mismo pasa si llegas a Docker Desktop por TCP, porque la dirección no dice de quién es el motor.
+- Compose, `run` y `shell` necesitan además `docker.exe` (y su plugin de Compose) en Windows.
+- Quien pueda conectarse a un puerto TCP sin TLS controla el motor por completo. Haz que escuche solo en `127.0.0.1`.
 
 ## Configuración
 
