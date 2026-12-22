@@ -371,6 +371,7 @@ func planSummary(plan docker.CleanPlan, maxLines int) []string {
 // runCleanup executes the plan in a command.
 func (p *Panel) runCleanup(plan docker.CleanPlan) tea.Cmd {
 	p.wizard = nil
+	p.clean.running = true
 	p.status = status{text: "Limpiando…"}
 	ctx, svc := p.ctx, p.deps.Svc
 	return func() tea.Msg {
@@ -382,6 +383,7 @@ func (p *Panel) runCleanup(plan docker.CleanPlan) tea.Cmd {
 // onCleanDone reports the space freed (also when some step failed) and
 // refreshes the cleanup tab and the containers.
 func (p *Panel) onCleanDone(msg cleanDoneMsg) tea.Cmd {
+	p.clean.running = false
 	text := "✓ Liberados " + output.Bytes(msg.reclaimed)
 	if msg.err != nil {
 		// Joined errors come one per line; the status has one line.

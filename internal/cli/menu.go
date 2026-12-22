@@ -28,8 +28,9 @@ func menuItems() []tui.MenuItem {
 	}
 }
 
-// runMenu shows the root menu and runs the chosen utility. Quitting the menu
-// without choosing anything is not an error.
+// runMenu shows the root menu and runs the chosen utility, which can come
+// back to the menu. Quitting the menu without choosing anything is not an
+// error.
 func runMenu(deps Deps, cmd *cobra.Command) error {
 	noColor, _ := cmd.Flags().GetBool("no-color")
 	color := !noColor && output.NewWithEnv(deps.Stdout, deps.Stderr, deps.Env).ColorEnabled()
@@ -37,20 +38,48 @@ func runMenu(deps Deps, cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	final, err := tea.NewProgram(
-		tui.NewMenu(menuItems(), theme, menuArt(deps.Env)),
-		tea.WithContext(cmd.Context()),
-	).Run()
-	switch {
-	case errors.Is(err, tea.ErrInterrupted):
-		return exitcode.ErrInterrupted
-	case err != nil:
-		return err
+	pick := func(last string) (string, error) {
+		final, err := tea.NewProgram(
+			tui.NewMenu(menuItems(), theme, menuArt(deps.Env)).Highlight(last),
+			tea.WithContext(cmd.Context()),
+		).Run()
+		switch {
+		case errors.Is(err, tea.ErrInterrupted):
+			return "", exitcode.ErrInterrupted
+		case err != nil:
+			return "", err
+		}
+		menu, _ := final.(tui.Menu)
+		return menu.Selected(), nil
 	}
-	if menu, ok := final.(tui.Menu); ok && menu.Selected() == menuDocker {
-		return runPanel(deps, cmd)
+	open := func(id string) (bool, error) {
+		if id == menuDocker {
+			return runPanel(deps, cmd, true)
+		}
+		return false, nil
 	}
-	return nil
+	return menuLoop(pick, open)
+}
+
+// menuLoop alternates between the menu and the utilities until the user quits
+// one of them. Each screen is its own Bubble Tea program, so a utility only
+// has to say whether it wants the menu back; it knows nothing else about it.
+//
+// pick shows the menu with the entry last highlighted and returns the chosen
+// one ("" if none); open runs it and returns true to go back to the menu.
+func menuLoop(pick func(last string) (string, error), open func(id string) (toMenu bool, err error)) error {
+	last := ""
+	for {
+		id, err := pick(last)
+		if err != nil || id == "" {
+			return err
+		}
+		toMenu, err := open(id)
+		if err != nil || !toMenu {
+			return err
+		}
+		last = id
+	}
 }
 
 // menuTheme builds the theme named by ui.theme in the config, like the

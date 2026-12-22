@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
@@ -58,13 +59,17 @@ const progressBuffer = 16
 // NewApp builds the wait screen in front of panel. start runs from Init.
 func NewApp(panel *Panel, start StartFunc) *App {
 	ctx, cancel := context.WithCancel(context.Background())
+	wait := components.NewWaitScreen("Iniciando Docker…")
+	if panel.keys.Menu.Enabled() {
+		wait = wait.SetKeys("esc para volver al menú · q para salir")
+	}
 	return &App{
 		panel:    panel,
 		start:    start,
 		ctx:      ctx,
 		cancel:   cancel,
 		progress: make(chan tea.Msg, progressBuffer),
-		wait:     components.NewWaitScreen("Iniciando Docker…"),
+		wait:     wait,
 		waiting:  true,
 		width:    80,
 		height:   24,
@@ -73,7 +78,7 @@ func NewApp(panel *Panel, start StartFunc) *App {
 
 // Err is why the program ended without reaching the panel: the start error
 // (exit 1) or context.Canceled when the user quit while waiting (exit 130).
-// It is nil once the panel was shown.
+// It is nil once the panel was shown, or if the user went back to the menu.
 func (a *App) Err() error { return a.err }
 
 // Close stops a start still in progress and closes the panel.
@@ -146,6 +151,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.waiting = false
 		return a, a.panel.Init()
 	case tea.KeyPressMsg:
+		if key.Matches(msg, a.panel.keys.Menu) {
+			// Going back is not a failure, even if the start did fail.
+			a.err = nil
+			a.cancel()
+			return a, a.panel.goToMenu()
+		}
 		switch msg.String() {
 		case "ctrl+c", "q", "esc":
 			if !a.failed {

@@ -134,6 +134,7 @@ func (p *Panel) askRemove(c docker.Container) {
 // done on success, fn's error otherwise (the Service's errors already say
 // what failed, e.g. "no se pudo reiniciar «…»: …").
 func (p *Panel) act(done string, fn func() error) tea.Cmd {
+	p.acting++ // until its actionDoneMsg
 	return func() tea.Msg {
 		return actionDoneMsg{label: done, err: fn()}
 	}
@@ -150,6 +151,7 @@ func (p *Panel) openShell(c docker.Container) tea.Cmd {
 		p.status = status{text: "No se puede abrir la shell: " + docker.ErrNoDockerCLI.Error(), err: true}
 		return nil
 	}
+	p.acting++ // shellDone also ends in an actionDoneMsg
 	cmd := p.deps.Runner.Command(p.ctx, "", docker.ShellExecArgs(c.ID, p.deps.Shell)...)
 	return tea.ExecProcess(cmd, shellDone)
 }

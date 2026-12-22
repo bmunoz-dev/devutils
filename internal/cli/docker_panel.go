@@ -21,26 +21,29 @@ import (
 // once the engine answers (or shows the error; q then exits with code 1).
 // If it may not be started (--no-start or the config), the command fails
 // before taking over the terminal, like every other command.
-func runPanel(deps Deps, cmd *cobra.Command) error {
+//
+// fromMenu says the root menu opened it: esc then goes back there, which
+// runPanel reports with toMenu.
+func runPanel(deps Deps, cmd *cobra.Command, fromMenu bool) (toMenu bool, err error) {
 	ctx := cmd.Context()
 	e := newDockerEnv(deps, cmd)
 	defer e.close()
 	if err := e.connect(); err != nil {
-		return err
+		return false, err
 	}
 	engineUp := e.controller().Status(ctx) == docker.EngineRunning
 	if !engineUp && !e.autostart() {
 		// Fails with ErrEngineDown and how to start it (unless the engine
 		// came up in the meantime).
 		if err := e.controller().EnsureRunning(ctx, false); err != nil {
-			return err
+			return false, err
 		}
 		engineUp = true
 	}
 
 	comp, err := e.composeFor()
 	if err != nil {
-		return err
+		return false, err
 	}
 	// A damaged registry only hides projects that are down: warn and go on.
 	reg, err := comp.Registry.Load()
@@ -58,6 +61,7 @@ func runPanel(deps Deps, cmd *cobra.Command) error {
 		ConfigProjects: e.cfg.Compose.Projects,
 		Refresh:        e.cfg.UI.RefreshInterval.Duration,
 		Theme:          tui.NewTheme(e.cfg.UI.Theme, !noColor && e.printer.ColorEnabled()),
+		FromMenu:       fromMenu,
 	})
 	defer panel.Close() // stops the stats streams even if Run fails
 
@@ -78,11 +82,11 @@ func runPanel(deps Deps, cmd *cobra.Command) error {
 	_, err = tea.NewProgram(model, tea.WithContext(ctx)).Run()
 	switch {
 	case errors.Is(err, tea.ErrInterrupted):
-		return exitcode.ErrInterrupted
+		return false, exitcode.ErrInterrupted
 	case err != nil:
-		return err
+		return false, err
 	case app != nil:
-		return app.Err() // nil once the panel was shown
+		return panel.BackToMenu(), app.Err() // nil once the panel was shown
 	}
-	return nil
+	return panel.BackToMenu(), nil
 }

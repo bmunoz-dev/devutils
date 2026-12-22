@@ -26,6 +26,8 @@ type cleanupState struct {
 	// wizardPending opens the wizard once the plan arrives (the palette's
 	// "Limpieza" can be chosen before the tab ever loaded).
 	wizardPending bool
+
+	running bool // a confirmed cleanup is deleting things
 }
 
 // loadCleanup computes the default plan in a command. One BuildCleanPlan

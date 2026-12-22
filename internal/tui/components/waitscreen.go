@@ -17,11 +17,12 @@ type WaitScreen struct {
 	note    string // stays under the message while it changes (see SetNote)
 	err     error
 	hint    string
+	keys    string // the keys that leave the screen, always shown
 }
 
 // NewWaitScreen creates a wait screen showing msg.
 func NewWaitScreen(msg string) WaitScreen {
-	return WaitScreen{spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), msg: msg}
+	return WaitScreen{spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), msg: msg, keys: "q para salir"}
 }
 
 // Init starts the spinner animation.
@@ -41,6 +42,9 @@ func (w WaitScreen) SetMessage(msg string) WaitScreen { w.msg = msg; return w }
 // must stay visible while the message changes.
 func (w WaitScreen) SetNote(note string) WaitScreen { w.note = note; return w }
 
+// SetKeys changes the line that says which keys leave the screen.
+func (w WaitScreen) SetKeys(keys string) WaitScreen { w.keys = keys; return w }
+
 // SetError replaces the spinner with err and a recovery hint.
 func (w WaitScreen) SetError(err error, hint string) WaitScreen {
 	w.err, w.hint = err, hint
@@ -55,7 +59,6 @@ func (w WaitScreen) View(t tui.Theme, width, height int) string {
 		if w.hint != "" {
 			lines = append(lines, t.Muted.Render(w.hint))
 		}
-		lines = append(lines, "", t.Dim.Render("q para salir"))
 		body = strings.Join(lines, "\n")
 	} else {
 		body = t.Accent.Render(w.spinner.View()) + " " + w.msg
@@ -64,5 +67,6 @@ func (w WaitScreen) View(t tui.Theme, width, height int) string {
 			body += "\n\n" + t.Warn.Width(max(min(width-4, 72), 20)).Render(w.note)
 		}
 	}
+	body += "\n\n" + t.Dim.Render(w.keys)
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, body)
 }

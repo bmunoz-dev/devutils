@@ -171,7 +171,7 @@ Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#a
 
 ### `devutils`
 
-Abre el menú de utilidades: una telaraña donde cada utilidad es un nudo y la araña camina hasta la que elijas. Se mueve con `↑`/`↓` (o `k`/`j`), los números van directo a una utilidad, `enter` la abre y `q`, `esc` o `ctrl+c` salen. Con el ratón, un clic selecciona y otro clic abre. Las utilidades que dicen «Próximamente» se ven pero aún no se pueden abrir.
+Abre el menú de utilidades: una telaraña donde cada utilidad es un nudo y la araña camina hasta la que elijas. Se mueve con `↑`/`↓` (o `k`/`j`), los números van directo a una utilidad, `enter` la abre y `q`, `esc` o `ctrl+c` salen. Con el ratón, un clic selecciona y otro clic abre. Dentro de una utilidad, `esc` vuelve al menú y `q` sale de devutils. Las utilidades que dicen «Próximamente» se ven pero aún no se pueden abrir.
 
 El dibujo se adapta a la terminal: la telaraña necesita 78×23, por debajo de eso el menú pasa a una lista con la araña al lado y, con menos de 58×20 o en la consola de texto de Linux (`TERM=linux`), a una lista sin dibujos.
 
@@ -202,7 +202,7 @@ devutils completion powershell | Out-String | Invoke-Expression   # en PowerShel
 
 ### `devutils docker`
 
-Abre el [panel interactivo](#el-panel-interactivo). Si el motor está apagado, primero muestra una pantalla de espera mientras arranca (con `q` se abandona la espera). Sin terminal, o con `--json`, se comporta como `devutils docker ps`.
+Abre el [panel interactivo](#el-panel-interactivo). Si el motor está apagado, primero muestra una pantalla de espera mientras arranca (con `q` se abandona la espera; si se abrió desde el menú, `esc` vuelve a él). Sin terminal, o con `--json`, se comporta como `devutils docker ps`.
 
 ```sh
 devutils docker
@@ -577,7 +577,7 @@ La barra inferior muestra siempre las teclas útiles para lo seleccionado; `?` a
 | `p` | Descargar una imagen (pestaña de imágenes) |
 | `/` | Paleta de acciones: escribe parte del nombre de una acción o de un contenedor y pulsa `enter` |
 | `?` | Ayuda completa |
-| `esc` | Cerrar el diálogo abierto |
+| `esc` | Cerrar lo que esté abierto; si no hay nada abierto y el panel se abrió desde el menú, volver al menú (si hay una operación en curso, como una descarga, pregunta antes de cancelarla) |
 | `q`, `ctrl+c` | Salir |
 
 Dentro de la vista de logs: `↑`/`↓` y `pgup`/`pgdn` desplazan, `space` pausa y reanuda, `/` filtra, `G` va al final y `esc` o `q` vuelven. Dentro de la inspección: `↑`/`↓` eligen una variable de entorno, `v` muestra u oculta su valor y `esc` vuelve.

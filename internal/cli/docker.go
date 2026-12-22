@@ -31,7 +31,8 @@ func newDockerCmd(deps Deps) *cobra.Command {
 			if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut || !isTTY(deps) {
 				return runPs(deps, cmd, false)
 			}
-			return runPanel(deps, cmd)
+			_, err := runPanel(deps, cmd, false)
+			return err
 		},
 	}
 	cmd.AddCommand(

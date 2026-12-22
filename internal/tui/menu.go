@@ -55,6 +55,17 @@ func NewMenu(items []MenuItem, theme Theme, art bool) Menu {
 	return Menu{items: items, theme: theme, art: art}
 }
 
+// Highlight puts the cursor, and the spider, on the entry with that ID. An
+// unknown ID changes nothing. It is for a menu shown again after a utility.
+func (m Menu) Highlight(id string) Menu {
+	for i, item := range m.items {
+		if item.ID == id {
+			m.cursor, m.pos = i, float64(i)
+		}
+	}
+	return m
+}
+
 // Selected returns the ID of the chosen entry, or "" if the user quit
 // without choosing (or has not chosen yet).
 func (m Menu) Selected() string { return m.selected }

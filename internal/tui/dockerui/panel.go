@@ -42,6 +42,10 @@ type Deps struct {
 
 	Refresh time.Duration // how often the container list reloads
 	Theme   tui.Theme
+
+	// FromMenu says the root menu opened the panel, so esc can go back to
+	// it. Opened with `devutils docker` there is no menu behind.
+	FromMenu bool
 }
 
 // tab is one of the panel's tabs.
@@ -84,6 +88,8 @@ type Panel struct {
 	width, height int
 	tab           tab
 	showHelp      bool
+	toMenu        bool // the user asked to go back to the root menu
+	acting        int  // container and image actions still running (see act)
 	status        status
 
 	// At most one of these is open; it takes over the keyboard (see onKey).
@@ -131,7 +137,7 @@ func NewPanel(d Deps) *Panel {
 	return &Panel{
 		deps:      d,
 		theme:     d.Theme,
-		keys:      newKeyMap(),
+		keys:      newKeyMap(d.FromMenu),
 		termErr:   os.Stderr,
 		ctx:       ctx,
 		cancel:    cancel,
@@ -140,6 +146,31 @@ func NewPanel(d Deps) *Panel {
 		height:    24,
 		collapsed: map[string]bool{},
 	}
+}
+
+// BackToMenu tells, once the program ended, whether the user asked for the
+// root menu instead of leaving devutils.
+func (p *Panel) BackToMenu() bool { return p.toMenu }
+
+// goToMenu ends the panel's program and leaves word that the menu comes next.
+func (p *Panel) goToMenu() tea.Cmd {
+	p.toMenu = true
+	p.Close()
+	return tea.Quit
+}
+
+// askMenu goes back to the menu. Closing the panel cancels its work, so it
+// asks first if something the user started is still running.
+func (p *Panel) askMenu() tea.Cmd {
+	if !p.pulling && !p.clean.running && p.acting == 0 {
+		return p.goToMenu()
+	}
+	p.modal = &modal{
+		confirm: components.NewConfirm("¿Volver al menú?",
+			[]string{"Hay una operación en curso y se cancelará."}, true),
+		onYes: p.goToMenu,
+	}
+	return nil
 }
 
 // Close stops every stats stream and cancels pending engine calls. It is
@@ -201,6 +232,7 @@ func (p *Panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inspectLoadedMsg:
 		p.onInspectLoaded(msg)
 	case actionDoneMsg:
+		p.acting = max(p.acting-1, 0)
 		if msg.err != nil {
 			p.status = status{text: capitalize(msg.err.Error()), err: true}
 		} else {
@@ -405,6 +437,10 @@ func (p *Panel) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, p.keys.Help):
 		p.showHelp = true
 		return nil
+	case key.Matches(k, p.keys.Menu) && (p.tab != tabCleanup || p.wizard == nil):
+		// While the cleanup wizard computes its plan, esc cancels that first
+		// (see onCleanupKey).
+		return p.askMenu()
 	case key.Matches(k, p.keys.Palette):
 		p.openPalette()
 		return nil

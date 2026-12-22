@@ -18,6 +18,7 @@ type keyMap struct {
 	Tab1, Tab2  key.Binding
 	Tab3        key.Binding
 	Help, Close key.Binding
+	Menu        key.Binding // back to the root menu; disabled when there is none behind
 	Quit        key.Binding
 
 	// Container actions (containers tab, container row selected). Remove
@@ -42,10 +43,13 @@ type keyMap struct {
 }
 
 // newKeyMap returns the default bindings with their Spanish help.
-func newKeyMap() keyMap {
+// fromMenu enables the key that goes back to the root menu.
+func newKeyMap(fromMenu bool) keyMap {
 	b := func(help, desc string, keys ...string) key.Binding {
 		return key.NewBinding(key.WithKeys(keys...), key.WithHelp(help, desc))
 	}
+	menu := b("esc", "volver al menú", "esc")
+	menu.SetEnabled(fromMenu) // a disabled binding matches no key
 	return keyMap{
 		Up:      b("↑/k", "subir", "up", "k"),
 		Down:    b("↓/j", "bajar", "down", "j"),
@@ -57,6 +61,7 @@ func newKeyMap() keyMap {
 		Tab3:    b("3", "limpieza", "3"),
 		Help:    b("?", "ayuda", "?"),
 		Close:   b("esc", "cerrar", "esc"),
+		Menu:    menu,
 		Quit:    b("q", "salir", "q", "ctrl+c"),
 
 		Logs:      b("l", "logs", "l"),
@@ -155,18 +160,26 @@ func (k keyMap) shortHelp(c helpContext) []components.KeyHint {
 	case tabCleanup:
 		hints = append(hints, h("enter", "asistente"))
 	}
-	return append(hints, h("/", "acciones"), h("tab", "pestaña"), hint(k.Help), hint(k.Quit))
+	hints = append(hints, h("/", "acciones"), h("tab", "pestaña"), hint(k.Help))
+	if k.Menu.Enabled() {
+		hints = append(hints, h("esc", "menú"))
+	}
+	return append(hints, hint(k.Quit))
 }
 
 // fullHelp lists every binding for the "?" overlay.
 func (k keyMap) fullHelp() []key.Binding {
-	return []key.Binding{
+	all := []key.Binding{
 		k.Up, k.Down, k.Toggle, k.NextTab, k.PrevTab,
 		k.Tab1, k.Tab2, k.Tab3,
 		k.Logs, k.Inspect, k.Shell, k.Restart, k.StopStart, k.Remove,
 		k.ProjectUp, k.ProjectDown, k.ProjectRestart, k.ProjectBuild,
 		k.Pull, k.Clean, k.Palette,
 		k.LogsPause, k.LogsFilter, k.LogsEnd, k.Reveal, k.Back,
-		k.Help, k.Close, k.Quit,
+		k.Help, k.Close,
 	}
+	if k.Menu.Enabled() {
+		all = append(all, k.Menu)
+	}
+	return append(all, k.Quit)
 }

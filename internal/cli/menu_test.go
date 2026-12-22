@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,5 +43,45 @@ func TestMenuArt_OffInTextConsole(t *testing.T) {
 		if got := menuArt(func(string) string { return term }); got != want {
 			t.Errorf("menuArt(TERM=%q) = %v, want %v", term, got, want)
 		}
+	}
+}
+
+// Going back from a utility shows the menu again, with that utility
+// highlighted; quitting it ends the loop.
+func TestMenuLoop(t *testing.T) {
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name   string
+		picks  []string // what the user chooses each time the menu is shown
+		backs  []bool   // whether each opened utility goes back to the menu
+		err    error    // returned by the last opened utility
+		lasts  []string // entry highlighted each time the menu is shown
+		opened int
+	}{
+		{"quit the menu", []string{""}, nil, nil, []string{""}, 0},
+		{"quit the utility", []string{"docker"}, []bool{false}, nil, []string{""}, 1},
+		{"back, then quit the menu", []string{"docker", ""}, []bool{true}, nil, []string{"", "docker"}, 1},
+		{"back, open again, quit", []string{"docker", "docker"}, []bool{true, false}, nil, []string{"", "docker"}, 2},
+		{"the utility fails", []string{"docker"}, []bool{false}, boom, []string{""}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lasts []string
+			opened := 0
+			err := menuLoop(
+				func(last string) (string, error) {
+					lasts = append(lasts, last)
+					return tc.picks[len(lasts)-1], nil
+				},
+				func(string) (bool, error) {
+					opened++
+					if opened == len(tc.backs) {
+						return tc.backs[opened-1], tc.err
+					}
+					return tc.backs[opened-1], nil
+				})
+			if !errors.Is(err, tc.err) || !slices.Equal(lasts, tc.lasts) || opened != tc.opened {
+				t.Errorf("err = %v, menus = %q, opened = %d; want %v, %q, %d", err, lasts, opened, tc.err, tc.lasts, tc.opened)
+			}
+		})
 	}
 }

@@ -208,3 +208,13 @@ func TestMenu_Mouse(t *testing.T) {
 		}
 	}
 }
+
+func TestMenu_Highlight(t *testing.T) {
+	m := newTestMenu(80, 24).Highlight("tests")
+	if m.cursor != 2 || m.walking() {
+		t.Errorf("cursor = %d, walking = %v; want the entry 2 with the spider already there", m.cursor, m.walking())
+	}
+	if m = m.Highlight("unknown"); m.cursor != 2 {
+		t.Errorf("an unknown ID should change nothing, cursor = %d", m.cursor)
+	}
+}
