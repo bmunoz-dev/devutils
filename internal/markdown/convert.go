@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+	"go.abhg.dev/goldmark/wikilink"
 )
 
 // Warning says that something in the document could not be converted as it is
@@ -77,15 +79,34 @@ func Convert(src []byte, o Options) (Document, error) {
 
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.GFM, extension.Footnote),
-		// Raw HTML is kept. What makes that safe is the policy of the page,
-		// which only runs our own scripts (see page.go).
+		// They go before goldmark's own (whose links have priority 200).
+		goldmark.WithParserOptions(
+			parser.WithBlockParsers(
+				util.Prioritized(delimitedParser{commentMark}, 90),
+				util.Prioritized(delimitedParser{formulaMark}, 91),
+			),
+			parser.WithInlineParsers(
+				util.Prioritized(&wikilink.Parser{}, 190),
+				util.Prioritized(commentParser{}, 191),
+				util.Prioritized(markParser{}, 500),
+			),
+		),
+		// Raw HTML is kept, already cleaned by convertRawHTML. Besides, the
+		// policy of the page only runs our own scripts (see page.go).
 		goldmark.WithRendererOptions(
 			html.WithUnsafe(),
-			renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100)),
+			renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100), util.Prioritized(blockRenderer{}, 101)),
 		),
 	)
 	root := md.Parser().Parse(text.NewReader(src), parser.WithContext(parser.NewContext()))
+	// The order matters: the first steps produce the links and images that
+	// resolveRefs goes through, and the headings need their final text.
+	d.convertRawHTML(root, src, o)
+	convertCallouts(root, src)
+	d.convertWikilinks(root, src, o)
 	d.resolveRefs(root, src, o)
+	d.warnFormulas(root, src)
+	slices.SortStableFunc(d.Warnings, func(a, b Warning) int { return a.Line - b.Line })
 	d.addHeadings(root, src)
 	d.Diagrams = countDiagrams(root, src)
 	if err := d.renderTitle(md.Renderer(), root, src); err != nil {

@@ -60,7 +60,7 @@ func (d *Document) resolveRefs(root ast.Node, src []byte, o Options) {
 				if alt == "" {
 					alt = ref // better than a silent hole in the text
 				}
-				n.Parent().ReplaceChild(n.Parent(), n, ast.NewString([]byte(alt)))
+				n.Parent().ReplaceChild(n.Parent(), n, textNode(alt))
 			}
 		case *ast.Link:
 			if n.Destination = []byte(d.link(string(n.Destination), lineOf(n, src), o)); len(n.Destination) == 0 {

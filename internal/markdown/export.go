@@ -12,17 +12,24 @@ import (
 	"strings"
 )
 
+// Exported is a page ready to be sent.
+type Exported struct {
+	HTML     []byte
+	Warnings []Warning
+	Diagrams int // how many it has; only a browser can tell if they are right
+}
+
 // Export converts a document into a page that can be sent to somebody: its
 // images go inside, and links to local files, which the other person does
 // not have, become text.
-func Export(s Source, p PageOptions) ([]byte, []Warning, error) {
+func Export(s Source, p PageOptions) (Exported, error) {
 	src, err := s.ReadFile(s.Path)
 	if err != nil {
-		return nil, nil, err
+		return Exported{}, err
 	}
-	doc, err := Convert(src, Options{Name: path.Base(s.Path), Image: s.embedImage, Link: dropLink})
+	doc, err := Convert(src, Options{Name: path.Base(s.Path), Image: s.embedImage, Link: dropLink, Wiki: NewWikiIndex(s)})
 	if err != nil {
-		return nil, nil, err
+		return Exported{}, err
 	}
 	if p.Delivery && p.author(doc.Meta) == "" {
 		doc.Warnings = append(doc.Warnings, Warning{
@@ -31,7 +38,7 @@ func Export(s Source, p PageOptions) ([]byte, []Warning, error) {
 		})
 	}
 	page, err := RenderPage(doc, p)
-	return page, doc.Warnings, err
+	return Exported{HTML: page, Warnings: doc.Warnings, Diagrams: doc.Diagrams}, err
 }
 
 func (s Source) embedImage(ref string) Ref {

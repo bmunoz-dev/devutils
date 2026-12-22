@@ -47,11 +47,29 @@ func plainText(n ast.Node, src []byte) string {
 				b.WriteByte(' ')
 			}
 		case *ast.String:
-			b.Write(n.Value)
+			if !n.IsCode() { // tags are not text
+				b.Write(n.Value)
+			}
 		case *ast.AutoLink:
 			b.Write(n.Label(src))
 		}
 		return ast.WalkContinue, nil
 	})
 	return strings.TrimSpace(b.String())
+}
+
+// textNode is a node with that text, exactly: goldmark would otherwise read
+// "\\*" or "&amp;" in it as if it came from the document.
+func textNode(s string) *ast.String {
+	n := ast.NewString([]byte(s))
+	n.SetRaw(true)
+	return n
+}
+
+// htmlNode is a node that is written to the page as it is. In goldmark that
+// is what "code" means; its "raw" still escapes the text.
+func htmlNode(html string) *ast.String {
+	n := ast.NewString([]byte(html))
+	n.SetCode(true)
+	return n
 }

@@ -62,8 +62,9 @@ type exported struct {
 	Warnings []markdown.Warning `json:"warnings"`
 	Error    string             `json:"error"`
 
-	source markdown.Source
-	err    error
+	source   markdown.Source
+	diagrams int
+	err      error
 }
 
 // export converts files. First it checks every target and asks what it has
@@ -157,19 +158,20 @@ func (e *markdownEnv) exportOne(job *exported, page markdown.PageOptions) {
 	if job.err != nil {
 		return
 	}
-	data, warnings, err := markdown.Export(job.source, page)
+	out, err := markdown.Export(job.source, page)
 	if err != nil {
 		job.err = err
 		return
 	}
 	if job.Output == toStdout {
-		_, job.err = e.printer.Out().Write(data)
+		_, job.err = e.printer.Out().Write(out.HTML)
 	} else {
-		job.err = markdown.WriteFile(job.Output, data)
+		job.err = markdown.WriteFile(job.Output, out.HTML)
 	}
 	if job.err == nil {
-		job.Bytes = len(data)
-		job.Warnings = append(job.Warnings, warnings...)
+		job.Bytes = len(out.HTML)
+		job.Warnings = append(job.Warnings, out.Warnings...)
+		job.diagrams = out.Diagrams
 	}
 }
 
@@ -197,6 +199,9 @@ func (e *markdownEnv) report(jobs []*exported) error {
 					fmt.Fprintln(e.printer.Out(), job.Output)
 				}
 				e.warn(job.Warnings)
+				if job.diagrams > 0 {
+					e.info("Tiene diagramas, que dibuja el navegador: compruébalos con «markdown view %s» antes de enviarla.", job.Input)
+				}
 			}
 		}
 	}

@@ -17,11 +17,11 @@ func export(t *testing.T, src string, o PageOptions) (string, []Warning) {
 		"repo/docs/b.md": "",
 		"repo/img/x.png": string(pngData),
 	})
-	page, ws, err := Export(open(t, filepath.Join(dir, "repo/docs/a.md"), ""), o)
+	page, err := Export(open(t, filepath.Join(dir, "repo/docs/a.md"), ""), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(page), ws
+	return string(page.HTML), page.Warnings
 }
 
 func TestExport(t *testing.T) {

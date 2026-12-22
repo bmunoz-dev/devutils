@@ -251,3 +251,17 @@ func TestMarkdown_Shortcuts(t *testing.T) {
 		t.Errorf("help:\n%s", h.out)
 	}
 }
+
+// Only a browser can tell whether a diagram is right, so the user is told
+// where to check it before sending the page.
+func TestMarkdownHTML_SuggestsCheckingDiagrams(t *testing.T) {
+	dir := mdFolder(t, map[string]string{"a.md": "```mermaid\npie\n```\n", "b.md": "# B"})
+	h := newHarness(t)
+	if err := h.run("mhtml", filepath.Join(dir, "a.md")); err != nil || !strings.Contains(h.errBuf.String(), "markdown view") {
+		t.Errorf("%v, stderr = %q", err, h.errBuf)
+	}
+	h = newHarness(t)
+	if err := h.run("mhtml", filepath.Join(dir, "b.md")); err != nil || h.errBuf.Len() > 0 {
+		t.Errorf("%v, stderr = %q", err, h.errBuf)
+	}
+}
