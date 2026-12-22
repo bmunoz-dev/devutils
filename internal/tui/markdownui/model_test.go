@@ -527,3 +527,25 @@ func TestView_SmallWindowSaysHowToLeave(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 30, Height: 8})
 	has(t, m, "enter ver", "esc salir")
 }
+
+// The answer may arrive when the finder is already in another folder, which
+// may have a file with the same name.
+func TestFinder_ReplacesTheFileItAskedAbout(t *testing.T) {
+	f := &fake{files: map[string][]string{"/a": {"LEEME.md"}, "/b": {"LEEME.md"}}, result: ExportResult{Output: "/a/LEEME.html", NeedsConfirm: true}}
+	var asked []string
+	d := f.deps("/a")
+	export := d.Export
+	d.Export = func(file string, delivery, overwrite bool) (ExportResult, error) {
+		asked = append(asked, file)
+		return export(file, delivery, overwrite)
+	}
+	m := open(t, d)
+	_, slow := m.Update(key("ctrl+e"))
+	drain(t, m, m.searchIn("/b"))
+	drain(t, m, slow)
+	press(t, m, "s")
+	want := filepath.Join("/a", "LEEME.md")
+	if !slices.Equal(asked, []string{want, want}) {
+		t.Errorf("exported %v", asked)
+	}
+}

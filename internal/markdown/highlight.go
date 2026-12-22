@@ -1,6 +1,9 @@
 package markdown
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
@@ -28,11 +31,18 @@ func (p markParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.
 	if d == nil || d.OriginalLength != 2 {
 		return nil
 	}
+	// "a==1 y b==2" compares: a mark does not begin nor end inside a word.
+	d.CanOpen = d.CanOpen && !isWord(before)
+	if after, _ := utf8.DecodeRune(line[d.OriginalLength:]); isWord(after) {
+		d.CanClose = false
+	}
 	d.Segment = segment.WithStop(segment.Start + d.OriginalLength)
 	block.Advance(d.OriginalLength)
 	pc.PushDelimiter(d)
 	return d
 }
+
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // These three make markParser a parser.DelimiterProcessor.
 

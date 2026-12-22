@@ -56,7 +56,7 @@ type Server struct {
 type root struct {
 	dir    string
 	opened map[string]markdown.PageOptions // by path; the options given to Open
-	images map[string][]string             // the images each document showed last
+	images map[string]map[string]string    // the images each document showed last, and their versions then
 }
 
 // New starts a server on a free port of 127.0.0.1.
@@ -89,7 +89,7 @@ func (s *Server) Open(src markdown.Source, p markdown.PageOptions) string {
 	}
 	if n == len(s.roots) {
 		s.roots = append(s.roots, &root{
-			dir: src.Root, opened: map[string]markdown.PageOptions{}, images: map[string][]string{},
+			dir: src.Root, opened: map[string]markdown.PageOptions{}, images: map[string]map[string]string{},
 		})
 	}
 	s.roots[n].opened[src.Path] = p
@@ -171,7 +171,7 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 	// Taken before reading: if the document changes meanwhile, the page
 	// finds out as soon as it connects.
 	version := fileVersion(src.Root, src.Path)
-	doc, options, err := s.convert(n, src)
+	doc, options, images, err := s.convert(n, src)
 	if errors.Is(err, fs.ErrNotExist) {
 		http.NotFound(w, r)
 		return
@@ -183,6 +183,7 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 			Body: "<p>No se pudo convertir el documento: " + html.EscapeString(err.Error()) + "</p>\n",
 		}
 	}
+	options.Live = &markdown.Live{EventsURL: "?events=" + url.QueryEscape(encodeVersions(version, images))}
 	if r.URL.Query().Has("part") {
 		part, err := markdown.RenderPart(doc, options)
 		if err != nil {
@@ -193,7 +194,6 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 		_ = json.NewEncoder(w).Encode(part)
 		return
 	}
-	options.Live = &markdown.Live{EventsURL: "?events=" + url.QueryEscape(version)}
 	page, err := markdown.RenderPage(doc, options)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -205,7 +205,8 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 
 // convert converts a document for the browser. Unlike in an exported page,
 // images are asked to this server, and links to other documents open them.
-func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdown.PageOptions, error) {
+// It also returns the version of every image, by path.
+func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdown.PageOptions, map[string]string, error) {
 	s.mu.Lock()
 	options := s.roots[n].opened[src.Path]
 	s.mu.Unlock()
@@ -213,34 +214,34 @@ func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdow
 	// A document linked from another is resolved like any reference, which
 	// refuses links that leave the root.
 	if _, err := src.Resolve("/" + src.Path); err != nil {
-		return markdown.Document{}, options, fs.ErrNotExist
+		return markdown.Document{}, options, nil, fs.ErrNotExist
 	}
 	data, err := src.ReadFile(src.Path)
 	if err != nil {
-		return markdown.Document{}, options, err
+		return markdown.Document{}, options, nil, err
 	}
-	var images []string
+	images := map[string]string{}
 	doc, err := markdown.Convert(data, markdown.Options{
 		Name: path.Base(src.Path),
 		Wiki: markdown.NewWikiIndex(src), // a new one, to find the notes created since
 		Image: func(ref string) markdown.Ref {
 			return src.ResolveImage(ref, func(p markdown.Picture) string {
-				images = append(images, p.Path)
+				images[p.Path] = fileVersion(src.Root, p.Path)
 				// The version makes the browser ask again for an image that
 				// changed; the address alone would show the old one.
-				return s.address(n, p.Path) + "?v=" + url.QueryEscape(fileVersion(src.Root, p.Path))
+				return s.address(n, p.Path) + "?v=" + url.QueryEscape(images[p.Path])
 			})
 		},
 		Link: func(ref string) markdown.Ref { return s.link(n, src, ref) },
 	})
 	if err != nil {
-		return doc, options, err
+		return doc, options, nil, err
 	}
 	doc.CheckDelivery(options)
 	s.mu.Lock()
 	s.roots[n].images[src.Path] = images
 	s.mu.Unlock()
-	return doc, options, nil
+	return doc, options, images, nil
 }
 
 // link answers where a link to a local file goes.

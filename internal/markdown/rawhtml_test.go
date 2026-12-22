@@ -18,7 +18,7 @@ func TestRawHTML(t *testing.T) {
 		"iframe":          {"uno\n\n<iframe src=\"https://e.com\"></iframe>\n", nil, []string{"iframe"}, "html_dropped"},
 		"video":           {"uno\n\n<video src=\"a.mp4\" controls></video>\n", nil, []string{"video"}, "html_dropped"},
 		"page tags":       {"<meta http-equiv=\"refresh\" content=\"0;url=https://e.com\">\n<base href=\"https://e.com\">\n<link rel=\"stylesheet\" href=\"x\">\n", nil, []string{"<meta", "<base", "<link"}, ""},
-		"form":            {"<form action=\"https://e.com\"><b>Nombre</b></form>\n", []string{"<b>Nombre</b>"}, []string{"form"}, ""},
+		"form":            {"<form action=\"https://e.com\"><b>Nombre</b></form>\n", []string{"&lt;form action", "<b>Nombre</b>"}, []string{"<form"}, ""},
 		"events":          {"<p onclick=\"x()\" ONLOAD='y()' align=\"center\">a</p>\n", []string{`<p align="center">a</p>`}, []string{"x()", "y()"}, ""},
 		"cut tag":         {"<div\n\nonclick=x>\n", nil, []string{"<div"}, ""},
 		"script link":     {"uno\n\n<a href=\"javascript:x()\">Ir</a>\n", []string{"<a>Ir</a>"}, []string{"javascript"}, "link_unsafe"},

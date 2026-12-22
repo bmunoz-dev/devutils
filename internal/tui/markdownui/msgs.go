@@ -45,7 +45,8 @@ type viewedMsg struct {
 
 // exportedMsg is the result of exporting a document.
 type exportedMsg struct {
-	name     string
+	name     string // as shown
+	file     string // where it is
 	delivery bool
 	result   ExportResult
 	err      error

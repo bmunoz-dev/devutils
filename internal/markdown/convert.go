@@ -70,7 +70,8 @@ type Options struct {
 // Convert turns a Markdown document into HTML.
 func Convert(src []byte, o Options) (Document, error) {
 	src = normalize(src)
-	if !utf8.Valid(src) {
+	// UTF-16 without its mark is valid UTF-8 full of zeros.
+	if !utf8.Valid(src) || bytes.IndexByte(src, 0) >= 0 {
 		return Document{}, fmt.Errorf("%s no está en UTF-8; guárdalo con esa codificación e inténtalo de nuevo", o.Name)
 	}
 
@@ -98,10 +99,16 @@ func Convert(src []byte, o Options) (Document, error) {
 			renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100), util.Prioritized(blockRenderer{}, 101)),
 		),
 	)
-	root := md.Parser().Parse(text.NewReader(src), parser.WithContext(parser.NewContext()))
+	pc := parser.NewContext()
+	root := md.Parser().Parse(text.NewReader(src), parser.WithContext(pc))
+	// While the tree still is what goldmark read.
+	d.warnExtraCells(root, src)
+	d.warnUnusedFootnotes(root, src)
+	removeComments(root, src)
 	// The order matters: the first steps produce the links and images that
 	// resolveRefs goes through, and the headings need their final text.
 	d.convertRawHTML(root, src, o)
+	d.warnComments(root, src, pc)
 	convertCallouts(root, src)
 	d.convertWikilinks(root, src, o)
 	d.resolveRefs(root, src, o)

@@ -2,11 +2,13 @@ package markdown
 
 import (
 	"bytes"
+	"regexp"
 	"unicode"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // Two things are written between a pair of marks and may take many lines:
@@ -22,11 +24,16 @@ const (
 	formulaMark = "$$"
 )
 
+// A comment is dangerous both ways: a mark that pairs with the wrong one
+// hides text that should be seen, and one without a pair shows a private
+// note. So a pair is only accepted when it is clear, and whatever is left
+// in view gets a warning.
+
 // delimited is a block between marks. Its lines include the marks.
 type delimited struct {
 	ast.BaseBlock
 	mark string
-	done bool // the closing mark was found
+	end  int // position in the document right after the closing mark
 }
 
 var kindDelimited = ast.NewNodeKind("Delimited")
@@ -39,35 +46,90 @@ type delimitedParser struct{ mark string }
 
 func (p delimitedParser) Trigger() []byte { return []byte{p.mark[0]} }
 
-func (p delimitedParser) Open(_ ast.Node, reader text.Reader, _ parser.Context) (ast.Node, parser.State) {
+func (p delimitedParser) Open(parent ast.Node, reader text.Reader, _ parser.Context) (ast.Node, parser.State) {
 	line, segment := reader.PeekLine()
 	indent := len(line) - len(bytes.TrimLeft(line, " "))
 	if !bytes.HasPrefix(line[indent:], []byte(p.mark)) {
 		return nil, parser.NoChildren
 	}
-	// Without a closing mark it is ordinary text. Taking it would hide the
-	// rest of the document.
-	inside := segment.Start - segment.Padding + indent + len(p.mark)
-	if inside > len(reader.Source()) || !bytes.Contains(reader.Source()[inside:], []byte(p.mark)) {
-		return nil, parser.NoChildren
+	inside := min(segment.Start-segment.Padding+indent+len(p.mark), len(reader.Source()))
+	end := -1
+	if i := bytes.Index(line[indent+len(p.mark):], []byte(p.mark)); i >= 0 {
+		if p.mark == commentMark {
+			return nil, parser.NoChildren // commentParser removes it, and reads what follows
+		}
+		end = inside + i + len(p.mark)
+	} else if parent.Kind() == ast.KindDocument {
+		// Inside a quote or a list it is not known where the block ends, so
+		// there only a pair within one paragraph counts.
+		end = closingMark(reader.Source(), inside, p.mark)
 	}
-	n := &delimited{mark: p.mark}
+	if end < 0 {
+		return nil, parser.NoChildren // without a pair it is ordinary text
+	}
+	n := &delimited{mark: p.mark, end: end}
 	n.Lines().Append(segment)
-	n.done = bytes.Contains(line[indent+len(p.mark):], []byte(p.mark))
 	advanceLine(reader, line, segment)
 	return n, parser.NoChildren
 }
 
+// fence matches the line that opens or closes a block of code.
+var fence = regexp.MustCompile("^ {0,3}(```+|~~~+)")
+
+// closingMark returns the position after the mark that closes the block
+// whose first line has the position from, or -1 if there is none. A mark
+// does not count if it is inside code, if it opens something of its own, or
+// if it is a percentage, as in "sube 10%% cada mes".
+func closingMark(src []byte, from int, mark string) int {
+	open := "" // the fence of the code we are in
+	for start := lineEnd(src, from); start < len(src); start = lineEnd(src, start) {
+		line := src[start:lineEnd(src, start)]
+		if m := fence.FindSubmatch(line); m != nil {
+			switch f := string(m[1]); {
+			case open == "":
+				open = f
+			case f[0] == open[0] && len(f) >= len(open):
+				open = ""
+			}
+			continue
+		}
+		if open != "" {
+			continue
+		}
+		text := bytes.TrimSpace(line)
+		i := bytes.Index(text, []byte(mark))
+		if i < 0 {
+			continue
+		}
+		after := text[i+len(mark):]
+		if mark == commentMark && i > 0 && text[i-1] >= '0' && text[i-1] <= '9' && len(after) > 0 {
+			continue
+		}
+		if bytes.Contains(after, []byte(mark)) || (i == 0 && len(after) > 0) {
+			return -1
+		}
+		return start + bytes.Index(line, []byte(mark)) + len(mark)
+	}
+	return -1
+}
+
+// lineEnd returns where the line after the one at pos begins.
+func lineEnd(src []byte, pos int) int {
+	if i := bytes.IndexByte(src[pos:], '\n'); i >= 0 {
+		return pos + i + 1
+	}
+	return len(src)
+}
+
 func (p delimitedParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) parser.State {
 	n := node.(*delimited)
-	if n.done {
+	if last := n.Lines().At(n.Lines().Len() - 1); last.Stop >= n.end {
 		return parser.Close
 	}
 	line, segment := reader.PeekLine()
 	n.Lines().Append(segment)
-	n.done = bytes.Contains(line, []byte(p.mark))
 	advanceLine(reader, line, segment)
-	if n.done {
+	if segment.Stop >= n.end {
 		return parser.Close
 	}
 	return parser.Continue | parser.NoChildren
@@ -79,54 +141,129 @@ func advanceLine(reader text.Reader, line []byte, segment text.Segment) {
 	reader.Advance(segment.Len() - len(line) + len(bytes.TrimSuffix(line, []byte("\n"))))
 }
 
-// Close removes a comment. The text after it, if any, becomes a paragraph.
+// Close gives the text after a comment, if any, a paragraph of its own. The
+// comment stays in the tree until removeComments.
 func (p delimitedParser) Close(node ast.Node, reader text.Reader, _ parser.Context) {
-	if p.mark != commentMark {
+	n := node.(*delimited)
+	last := n.Lines().At(n.Lines().Len() - 1)
+	if p.mark != commentMark || last.Stop <= n.end {
 		return
 	}
-	parent := node.Parent()
-	last := node.Lines().At(node.Lines().Len() - 1)
-	after := bytes.LastIndex(last.Value(reader.Source()), []byte(p.mark)) + len(p.mark)
-	last.Start += after - last.Padding
-	last.Padding = 0
-	if rest := last.TrimLeftSpace(reader.Source()); !rest.IsEmpty() {
+	rest := text.NewSegment(n.end, last.Stop)
+	if rest = rest.TrimLeftSpace(reader.Source()); !rest.IsEmpty() {
 		para := ast.NewParagraph()
 		para.Lines().Append(rest)
-		parent.ReplaceChild(parent, node, para)
-		return
+		n.Parent().InsertAfter(n.Parent(), n, para)
 	}
-	parent.RemoveChild(parent, node)
 }
 
 func (delimitedParser) CanInterruptParagraph() bool { return true }
 func (delimitedParser) CanAcceptIndentedLine() bool { return false }
 
-// commentParser removes the %%comments%% inside a paragraph.
+// commentNode is a %%comment%% inside a paragraph.
+type commentNode struct{ ast.BaseInline }
+
+var kindComment = ast.NewNodeKind("Comment")
+
+func (*commentNode) Kind() ast.NodeKind           { return kindComment }
+func (n *commentNode) Dump(src []byte, level int) { ast.DumpHelper(n, src, level, nil, nil) }
+
+// commentParser reads the %%comments%% inside a paragraph.
 type commentParser struct{}
+
+// visibleComments is where the parser leaves the positions of the marks that
+// look like a comment but stay in view.
+var visibleComments = parser.NewContextKey()
 
 func (commentParser) Trigger() []byte { return []byte{commentMark[0]} }
 
-func (commentParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
-	line, _ := block.PeekLine()
-	before := block.PrecendingCharacter()
-	// "100%% seguro y 200%% más" is not a comment.
-	if !bytes.HasPrefix(line, []byte(commentMark)) || unicode.IsLetter(before) || unicode.IsDigit(before) {
+func (commentParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	line, segment := block.PeekLine()
+	if !bytes.HasPrefix(line, []byte(commentMark)) {
 		return nil
 	}
+	before := block.PrecendingCharacter()
 	startLine, start := block.Position()
 	block.Advance(len(commentMark))
-	for {
+	closed := false
+	for !closed {
 		line, _ := block.PeekLine()
 		if line == nil {
-			block.SetPosition(startLine, start) // never closed: it is text
-			return nil
+			break
 		}
 		if i := bytes.Index(line, []byte(commentMark)); i >= 0 {
 			block.Advance(i + len(commentMark))
-			return ast.NewString(nil)
+			closed = true
+		} else {
+			block.AdvanceLine()
 		}
-		block.AdvanceLine()
 	}
+	// "100%% seguro y 200%% más" is not a comment, and after a letter it is
+	// not clear.
+	letter := unicode.IsLetter(before)
+	if closed && !letter && !unicode.IsDigit(before) {
+		return &commentNode{}
+	}
+	block.SetPosition(startLine, start)
+
+	atStart := before == '\n' && !parent.HasChildren()
+	elsewhere := bytes.Contains(block.Source()[segment.Start+len(commentMark):], []byte(commentMark))
+	if closed && letter || !closed && !letter && !unicode.IsDigit(before) && (atStart || elsewhere) {
+		seen, _ := pc.Get(visibleComments).([]int)
+		pc.Set(visibleComments, append(seen, segment.Start))
+	}
+	return nil
+}
+
+// removeComments takes the %%comments%% out of the document, and the
+// paragraphs that had nothing else.
+func removeComments(root ast.Node, src []byte) {
+	for n := range nodes[*delimited](root) {
+		if n.mark == commentMark {
+			n.Parent().RemoveChild(n.Parent(), n)
+		}
+	}
+	for n := range nodes[*commentNode](root) {
+		p := n.Parent()
+		p.RemoveChild(p, n)
+		if p.Kind() == ast.KindParagraph && isBlank(p, src) {
+			p.Parent().RemoveChild(p.Parent(), p)
+		}
+	}
+}
+
+func isBlank(n ast.Node, src []byte) bool {
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if t, ok := c.(*ast.Text); !ok || !util.IsBlank(t.Value(src)) {
+			return false
+		}
+	}
+	return true
+}
+
+// warnComments notes the comments that will be seen: those that commentParser
+// left, and the HTML ones that an empty line cuts in two.
+func (d *Document) warnComments(root ast.Node, src []byte, pc parser.Context) {
+	percent, _ := pc.Get(visibleComments).([]int)
+	for _, pos := range percent {
+		d.warnComment(lineAt(src, pos))
+	}
+	for t := range nodes[*ast.Text](root) {
+		i := bytes.Index(t.Value(src), []byte(commentStart))
+		if _, inCode := t.Parent().(*ast.CodeSpan); i < 0 || inCode {
+			continue
+		}
+		if pos := t.Segment.Start + i; pos == 0 || src[pos-1] != '\\' {
+			d.warnComment(lineAt(src, pos))
+		}
+	}
+}
+
+func (d *Document) warnComment(line int) {
+	d.Warnings = append(d.Warnings, Warning{
+		Type: "comment_visible", Line: line,
+		Message: "este comentario se ve en la página: no está claro dónde empieza o termina",
+	})
 }
 
 // warnFormulas notes the formulas of the document, which are not converted.

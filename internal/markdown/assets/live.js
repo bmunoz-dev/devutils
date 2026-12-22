@@ -4,8 +4,8 @@
 // and the page asks for the new content, instead of loading everything
 // again: that way the reader does not lose their place.
 (() => {
-  const status = document.getElementById("live-status");
-  const warnings = document.getElementById("live-warnings");
+  const status = document.getElementById("Live-status");
+  const warnings = document.getElementById("Live-warnings");
   const main = document.querySelector("main");
 
   function say(text) {
@@ -56,6 +56,7 @@
       location.reload();
       return;
     }
+    address = part.events;
     const where = place();
     const unfolded = [...main.querySelectorAll("details")].map((d) => d.open);
     const warningsOpen = warnings.querySelector("details")?.open;
@@ -85,13 +86,32 @@
 
   // One update at a time: two quick saves must not mix their contents.
   let queue = Promise.resolve();
-  const events = new EventSource(document.body.dataset.events);
-  events.addEventListener("change", () => {
-    queue = queue.then(update).catch((err) => { console.warn(err); });
-  });
-  events.addEventListener("gone", () => say("El archivo ya no existe. Esto es lo último que se vio."));
-  events.addEventListener("error", () => say("devutils se cerró: la página ya no se actualiza."));
-  events.addEventListener("open", () => say(""));
+  let address = document.body.dataset.events; // says which version is shown
+  let events = null;
+
+  function connect() {
+    events = new EventSource(address);
+    events.addEventListener("change", () => {
+      queue = queue.then(update).catch((err) => { console.warn(err); });
+    });
+    events.addEventListener("gone", () => say("El archivo ya no existe. Esto es lo último que se vio."));
+    events.addEventListener("error", () => say("devutils se cerró: la página ya no se actualiza."));
+    events.addEventListener("open", () => say(""));
+  }
+
+  // A browser only keeps about six connections with a server, so a tab that
+  // is not being looked at lets its own go. When it is seen again it says
+  // which version it has, and finds out at once if there is another.
+  function follow() {
+    if (document.hidden) {
+      events?.close();
+      events = null;
+    } else if (!events) {
+      connect();
+    }
+  }
+  document.addEventListener("visibilitychange", follow);
+  follow();
 
   if (typeof diagramsReady !== "undefined") diagramsReady.then(addDiagramErrors);
 })();

@@ -16,7 +16,7 @@
 {{- template "main" .}}
 </main>
 {{- if .Live}}
-<div id="live"><p id="live-status" role="status" hidden></p><div id="live-warnings">{{template "warnings" .}}</div></div>
+<div id="Live"><p id="Live-status" role="status" hidden></p><div id="Live-warnings">{{template "warnings" .}}</div></div>
 {{- end}}
 {{- range .Scripts}}
 <script>{{.}}</script>
@@ -42,7 +42,7 @@
 <p>{{if .Author}}<span class="author">{{.Author}}</span> · {{end}}<span class="date">{{.Date}}</span></p>
 </header>
 {{- end}}
-<article id="content">
+<article id="Content">
 {{.Body}}</article>
 {{- end}}
 {{- define "warnings"}}

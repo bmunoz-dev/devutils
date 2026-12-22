@@ -50,7 +50,8 @@ type ExportResult struct {
 type question struct {
 	confirm  components.Confirm
 	target   string
-	name     string // the document, from dir
+	name     string // the document, as shown
+	file     string // where it is; the finder may be in another folder by now
 	delivery bool
 }
 
@@ -203,7 +204,11 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.deps.PickOnly {
 			return nil
 		}
-		return m.export(m.selected(), k == "ctrl+d", false)
+		name := m.selected()
+		if name == "" {
+			return nil
+		}
+		return m.export(name, m.path(name), k == "ctrl+d", false)
 	}
 	return m.edit(msg)
 }
@@ -251,14 +256,11 @@ func (m *Model) view() tea.Cmd {
 	})
 }
 
-func (m *Model) export(name string, delivery, overwrite bool) tea.Cmd {
-	if name == "" {
-		return nil
-	}
-	file, export := m.path(name), m.deps.Export
+func (m *Model) export(name, file string, delivery, overwrite bool) tea.Cmd {
+	export := m.deps.Export
 	return m.act("Exportando "+name+"…", func() tea.Msg {
 		r, err := export(file, delivery, overwrite)
-		return exportedMsg{name: name, delivery: delivery, result: r, err: err}
+		return exportedMsg{name: name, file: file, delivery: delivery, result: r, err: err}
 	})
 }
 
@@ -272,7 +274,7 @@ func (m *Model) onExported(msg exportedMsg) {
 	m.question = &question{
 		confirm: components.NewConfirm("¿Reemplazar "+target+"?",
 			[]string{"Ya existe junto al documento y no lo creó devutils."}, true),
-		target: target, name: msg.name, delivery: msg.delivery,
+		target: target, name: msg.name, file: msg.file, delivery: msg.delivery,
 	}
 }
 
@@ -284,7 +286,7 @@ func (m *Model) answer(msg tea.KeyPressMsg) tea.Cmd {
 	switch result {
 	case components.ConfirmYes:
 		m.question = nil
-		return m.export(q.name, q.delivery, true)
+		return m.export(q.name, q.file, q.delivery, true)
 	case components.ConfirmNo:
 		m.question = nil
 		m.note = note{lines: []string{"No se reemplazó " + q.target + "."}}

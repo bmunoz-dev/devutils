@@ -69,6 +69,7 @@ func openBrowser(target string) error {
 		// `start` belongs to cmd.exe, which would interpret the & of an address.
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
 	}
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

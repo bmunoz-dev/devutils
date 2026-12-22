@@ -272,3 +272,12 @@ func TestMarkdownHTML_SuggestsCheckingDiagrams(t *testing.T) {
 		t.Errorf("%v, stderr = %q", err, h.errBuf)
 	}
 }
+
+// The same target written in two ways is still the same target.
+func TestMarkdownHTML_SameTargetTwoSpellings(t *testing.T) {
+	dir := mdFolder(t, map[string]string{"n.md": "# Uno", "n.markdown": "# Dos"})
+	t.Chdir(dir)
+	if err := newHarness(t).run("mhtml", "n.md", filepath.Join(dir, "n.markdown")); exitcode.Code(err) != 2 || exists("n.html") {
+		t.Errorf("code %d (%v), want 2 and nothing written", exitcode.Code(err), err)
+	}
+}

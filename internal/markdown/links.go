@@ -100,5 +100,10 @@ func lineOf(n ast.Node, src []byte) int {
 	if pos < 0 {
 		return 0
 	}
+	return lineAt(src, pos)
+}
+
+// lineAt returns the line, from 1, of a position of the document.
+func lineAt(src []byte, pos int) int {
 	return bytes.Count(src[:min(pos, len(src))], []byte("\n")) + 1
 }

@@ -30,3 +30,13 @@ function placeContents() {
 addCopyButtons(document);
 placeContents();
 matchMedia("(min-width: 72rem)").addEventListener("change", placeContents);
+
+// What is folded would be missing on paper, and in a PDF.
+let unfolded = [];
+addEventListener("beforeprint", () => {
+  unfolded = [...document.querySelectorAll("main details:not([open])")];
+  for (const d of unfolded) d.open = true;
+});
+addEventListener("afterprint", () => {
+  for (const d of unfolded) d.open = false;
+});

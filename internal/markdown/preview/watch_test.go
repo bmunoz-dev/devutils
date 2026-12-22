@@ -2,6 +2,7 @@ package preview
 
 import (
 	"bufio"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -143,5 +144,33 @@ func TestWatch_NewImageIsOneChange(t *testing.T) {
 	}
 	if e := next(); e != "gone" {
 		t.Errorf("event = %q, want gone: the image counted as a change", e)
+	}
+}
+
+// A hidden tab disconnects and connects again when it is seen, with what the
+// last ?part=1 gave it: that must tell apart "nothing new" from a change of
+// the document or of an image.
+func TestWatch_Reconnecting(t *testing.T) {
+	repo, address := start(t, "# Uno\n\n![x](../img/x.png)\n", markdown.PageOptions{})
+	part := func() string {
+		_, body, _ := get(t, address+"?part=1")
+		var p struct{ Events string }
+		if err := json.Unmarshal([]byte(body), &p); err != nil || p.Events == "" {
+			t.Fatalf("%v: %s", err, body)
+		}
+		return `data-events="` + p.Events + `"`
+	}
+	had := part()
+	write(t, filepath.Join(repo, "img/x.png"), string(pngData)+"más")
+	if e := events(t, address, had)(); e != "change" {
+		t.Errorf("image changed meanwhile: event %q", e)
+	}
+	next := events(t, address, part())
+	time.Sleep(20 * poll)
+	if err := os.Remove(filepath.Join(repo, "docs/doc.md")); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(); e != "gone" {
+		t.Errorf("nothing had changed, but the event is %q", e)
 	}
 }

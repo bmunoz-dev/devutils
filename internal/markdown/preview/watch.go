@@ -2,10 +2,13 @@ package preview
 
 import (
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bmunoz-dev/devutils/internal/markdown"
@@ -35,8 +38,39 @@ func (s *Server) versions(n int, src markdown.Source) map[string]string {
 	images := s.roots[n].images[src.Path]
 	s.mu.Unlock()
 	out := map[string]string{src.Path: fileVersion(src.Root, src.Path)}
-	for _, image := range images {
+	for image := range images {
 		out[image] = fileVersion(src.Root, image)
+	}
+	return out
+}
+
+// encodeVersions writes, for the address of the events, which version of the
+// document and of its images a page has.
+func encodeVersions(document string, images map[string]string) string {
+	return document + "," + imagesVersion(images)
+}
+
+func imagesVersion(images map[string]string) string {
+	h := fnv.New64a()
+	for _, image := range slices.Sorted(maps.Keys(images)) {
+		fmt.Fprintf(h, "%s\x00%s\x00", image, images[image])
+	}
+	return fmt.Sprintf("%x", h.Sum64())
+}
+
+// decodeVersions returns what a page that connects has. If its images are
+// not the ones of the last conversion, it counts as having none of them right.
+func (s *Server) decodeVersions(n int, src markdown.Source, encoded string) map[string]string {
+	document, images, _ := strings.Cut(encoded, ",")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{src.Path: document}
+	last := s.roots[n].images[src.Path]
+	same := imagesVersion(last) == images
+	for image, version := range last {
+		if out[image] = version; !same {
+			out[image] = "?"
+		}
 	}
 	return out
 }
@@ -68,7 +102,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, n int, src 
 	tick := time.NewTicker(s.poll)
 	defer tick.Stop()
 
-	told := map[string]string{src.Path: r.URL.Query().Get("events")}
+	told := s.decodeVersions(n, src, r.URL.Query().Get("events"))
 	seen := told
 	for {
 		select {

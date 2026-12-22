@@ -146,12 +146,16 @@ type Part struct {
 	Main     string `json:"main"`
 	Warnings string `json:"warnings"`
 	Diagrams int    `json:"diagrams"`
+	Events   string `json:"events"` // as Live.EventsURL, for this content
 }
 
 // RenderPart renders only the content of a page.
 func RenderPart(d Document, o PageOptions) (Part, error) {
 	data := contentData(d, o)
 	p := Part{Title: data.Title, Diagrams: d.Diagrams}
+	if o.Live != nil {
+		p.Events = o.Live.EventsURL
+	}
 	for name, out := range map[string]*string{"contents": &p.Contents, "main": &p.Main, "warnings": &p.Warnings} {
 		var b strings.Builder
 		if err := pageTemplate.ExecuteTemplate(&b, name, data); err != nil {

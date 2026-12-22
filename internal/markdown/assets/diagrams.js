@@ -20,7 +20,9 @@ async function drawDiagrams(root) {
     const source = figure.querySelector("pre");
     if (!source) continue;
     try {
-      const { svg } = await mermaid.render("diagram-" + diagramCount++, source.textContent);
+      // Mermaid removes whatever has this ID. With a capital letter it cannot
+      // be a heading, whose IDs have none.
+      const { svg } = await mermaid.render("Diagram-" + diagramCount++, source.textContent);
       const drawing = document.createElement("div");
       drawing.className = "drawing";
       drawing.innerHTML = svg;

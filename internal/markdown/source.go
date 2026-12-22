@@ -237,15 +237,21 @@ func imageType(data []byte) string {
 
 // isSVG tells whether the first element of an XML file is <svg>.
 func isSVG(data []byte) bool {
-	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff"))))
 	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	for {
 		tok, err := dec.Token()
 		if err != nil {
 			return false
 		}
-		if el, ok := tok.(xml.StartElement); ok {
-			return el.Name.Local == "svg"
+		switch tok := tok.(type) {
+		case xml.CharData:
+			// Any text file may have an <svg> somewhere.
+			if len(bytes.TrimSpace(tok)) > 0 {
+				return false
+			}
+		case xml.StartElement:
+			return tok.Name.Local == "svg"
 		}
 	}
 }

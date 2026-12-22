@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,13 +14,16 @@ import (
 // document. Missing data is empty.
 type Meta struct{ Title, Author, Date, Lang string }
 
+// yamlKey matches a text that begins with "key:".
+var yamlKey = regexp.MustCompile(`^[\p{L}_][\p{L}\d_ -]*:(\s|$)`)
+
 // splitFrontMatter reads the front matter and blanks it out of the document.
 // Its lines are kept, empty, so the line numbers of the warnings stay right.
 //
 // "---" is also a horizontal rule, and a document may begin with one. The
 // block only counts as front matter if it is closed, does not start with an
 // empty line and is a list of "key: value"; otherwise it is ordinary text
-// and must not disappear.
+// and must not disappear. If the YAML is wrong, it has to look like one.
 func splitFrontMatter(src []byte) ([]byte, Meta, []Warning) {
 	first, rest, _ := bytes.Cut(src, []byte("\n"))
 	if strings.TrimRight(string(first), " \t") != "---" {
@@ -47,16 +51,18 @@ func splitFrontMatter(src []byte) ([]byte, Meta, []Warning) {
 
 	var root yaml.Node
 	if err := yaml.Unmarshal(block, &root); err != nil {
+		if !yamlKey.Match(block) || bytes.Contains(block, []byte("\n\n")) {
+			return src, Meta{}, nil
+		}
 		return without, Meta{}, []Warning{{
 			Type:    "frontmatter",
 			Message: "los datos del inicio no son YAML válido y no se usaron: " + strings.TrimPrefix(err.Error(), "yaml: "),
 			Line:    1,
 		}}
 	}
-	if len(root.Content) == 0 { // an empty block, or only comments
-		return without, Meta{}, nil
-	}
-	if root.Content[0].Kind != yaml.MappingNode {
+	// No content is an empty block, or one with only "# comments", which are
+	// also how a heading is written.
+	if len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
 		return src, Meta{}, nil
 	}
 	var data map[string]any

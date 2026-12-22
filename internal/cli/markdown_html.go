@@ -124,10 +124,11 @@ func (e *markdownEnv) checkTargets(jobs []*exported) error {
 				return usageErrorf("el destino %s es el propio documento %s", job.Output, other.Input)
 			}
 		}
-		if prev, ok := from[filepath.Clean(job.Output)]; ok && !sameFile(prev, job.Input) {
+		target := targetKey(job.Output)
+		if prev, ok := from[target]; ok && !sameFile(prev, job.Input) {
 			return usageErrorf("%s y %s tienen el mismo destino: %s", prev, job.Input, job.Output)
 		}
-		from[filepath.Clean(job.Output)] = job.Input
+		from[target] = job.Input
 	}
 	for _, job := range jobs {
 		if job.err != nil || e.yes {
@@ -150,6 +151,16 @@ func (e *markdownEnv) checkTargets(jobs []*exported) error {
 		}
 	}
 	return nil
+}
+
+// targetKey is the same for two ways of writing the path of a file that may
+// not exist yet. Taking two files for one only means that they have to be
+// exported apart, so capitals are ignored everywhere and not only on Windows.
+func targetKey(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return strings.ToLower(filepath.Clean(path))
 }
 
 // sameFile tells whether two paths are the same existing file.
