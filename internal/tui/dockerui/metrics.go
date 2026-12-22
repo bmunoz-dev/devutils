@@ -25,6 +25,10 @@ const (
 	cpuPlotH     = 6  // makes the CPU column as tall as the memory one
 	labelW       = 6  // "DISCO "
 	minCPUTop    = 5  // lowest top of the CPU scale, in %
+
+	// Lowest top of the network and disk scales, in bytes per second, so a few
+	// bytes in an idle container do not look like a heavy transfer.
+	minRateTop = 1024
 )
 
 // metricLines draws the metrics in at most width x height cells, with the
@@ -205,6 +209,14 @@ func (m metrics) memShare() (share float64, ok bool) {
 	return float64(m.last.MemUsage) / float64(m.last.MemLimit), true
 }
 
+// shareText is a share as a percentage. A small one is "<1%", never "0%".
+func shareText(share float64) string {
+	if share > 0 && share < 0.01 {
+		return "<1%"
+	}
+	return fmt.Sprintf("%.0f%%", share*100)
+}
+
 // memText is "used / limit", or whatever is known of it.
 func (m metrics) memText() string {
 	switch {
@@ -223,7 +235,7 @@ func (m metrics) memGauge() []string {
 	}
 	lines := []string{m.heading("MEMORIA", "", memColumnW)}
 	if share, ok := m.memShare(); ok {
-		for _, row := range components.Ring(share, ringW, ringH, fmt.Sprintf("%.0f%%", share*100)) {
+		for _, row := range components.Ring(share, ringW, ringH, shareText(share)) {
 			lines = append(lines, centred(row))
 		}
 	}
@@ -238,7 +250,7 @@ func (m metrics) memLine() string {
 	if !ok {
 		return m.label("MEM") + m.memText()
 	}
-	text := fmt.Sprintf("%.0f%%", share*100)
+	text := shareText(share)
 	room := m.width - labelW - 1
 	if long := text + "  " + m.memText(); room-ansi.StringWidth(long) >= minBar {
 		text = long
@@ -279,7 +291,7 @@ func (m metrics) ratesChart(name, inMark, outMark string, pick func(docker.Rates
 		return []string{m.heading(name, "…", m.width)}
 	}
 	var ins, outs []float64
-	top := 0.0
+	top := float64(minRateTop)
 	for _, r := range m.rates {
 		in, out := pick(r)
 		ins, outs = append(ins, in), append(outs, out)

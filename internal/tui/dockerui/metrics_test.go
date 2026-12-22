@@ -179,3 +179,35 @@ func TestPanel_PortsAlwaysVisible(t *testing.T) {
 		})
 	}
 }
+
+// Without a limit of its own a container reports the RAM of the host, so tiny
+// shares are common. "0%" would say it uses nothing.
+func TestMetricLines_SmallMemoryShare(t *testing.T) {
+	p := newTestPanel(t, fixture())
+	samples := fullWindow()
+	for i := range samples {
+		samples[i].MemUsage, samples[i].MemLimit = 30<<20, 16<<30
+	}
+	for _, size := range layoutSizes {
+		text := strings.Join(p.metricLines(samples, size[0], size[1]), "\n")
+		if !strings.Contains(text, "<1%") {
+			t.Errorf("%v: want <1%%:\n%s", size, text)
+		}
+	}
+}
+
+// A few bytes in an idle container must not look like a heavy transfer.
+func TestMetricLines_IdleNetworkStaysLow(t *testing.T) {
+	p := newTestPanel(t, fixture())
+	samples := fullWindow()
+	for i := range samples {
+		samples[i].NetTxBytes, samples[i].NetRxBytes = 0, 0
+		if i >= 30 {
+			samples[i].NetRxBytes = 66
+		}
+	}
+	red := from(p.metricLines(samples, 70, 20), "RED")
+	if strings.TrimSpace(red[1]) != "" || strings.TrimSpace(red[2]) != "" {
+		t.Errorf("66 bytes fill the chart:\n%s", strings.Join(red[:4], "\n"))
+	}
+}

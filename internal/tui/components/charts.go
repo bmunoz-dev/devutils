@@ -34,12 +34,17 @@ func clamp01(f float64) float64 {
 	return math.Min(f, 1)
 }
 
-// Bar draws a horizontal bar of width cells, filled up to fraction.
+// Bar draws a horizontal bar of width cells, filled up to fraction. Any
+// fraction above 0 fills at least one cell.
 func Bar(fraction float64, width int) string {
 	if width < 1 {
 		return ""
 	}
-	n := int(math.Round(clamp01(fraction) * float64(width)))
+	fraction = clamp01(fraction)
+	n := int(math.Round(fraction * float64(width)))
+	if fraction > 0 {
+		n = max(n, 1)
+	}
 	return strings.Repeat("█", n) + strings.Repeat("░", width-n)
 }
 
@@ -93,23 +98,40 @@ func Lines(solid, dotted []float64, window, width, height int, top float64) []st
 	}
 	c := braille.New(width, height)
 	rows := height * 4
-	draw := func(values []float64, visible func(x int) bool) {
-		prev := -1
-		for x, h := range heights(values, window, width*2, rows-1, top) {
-			if h >= 0 && visible(x) {
-				from := h
-				if prev >= 0 {
-					from = prev // join with the previous column, so jumps have no gaps
-				}
-				for y := min(from, h); y <= max(from, h); y++ {
-					c.Set(x, rows-1-y)
-				}
-			}
-			prev = h
+	stroke := func(x, from, to int) { // vertical, between two heights
+		for y := min(from, to); y <= max(from, to); y++ {
+			c.Set(x, rows-1-y)
 		}
 	}
-	draw(solid, func(int) bool { return true })
-	draw(dotted, func(x int) bool { return x%4 == 0 })
+
+	prev := -1
+	for x, h := range heights(solid, window, width*2, rows-1, top) {
+		if h >= 0 {
+			if prev < 0 {
+				prev = h
+			}
+			stroke(x, prev, h) // joined to the previous column, so jumps have no gaps
+		}
+		prev = h
+	}
+
+	// Only one of every four columns is painted, but it covers the heights of
+	// all four: otherwise a short burst could fall in a gap and disappear.
+	// Counting from the right makes sure the newest sample is painted.
+	const every = 4
+	hs := heights(dotted, window, width*2, rows-1, top)
+	for x := len(hs) - 1; x >= 0; x -= every {
+		if hs[x] < 0 {
+			break // older than the first sample
+		}
+		low, high := hs[x], hs[x]
+		for _, h := range hs[max(x-every+1, 0):x] {
+			if h >= 0 {
+				low, high = min(low, h), max(high, h)
+			}
+		}
+		stroke(x, low, high)
+	}
 	return c.Rows()
 }
 
@@ -121,6 +143,9 @@ func Ring(fraction float64, width, height int, center string) []string {
 	}
 	const thickness = 4.0 // in dots
 	fraction = clamp01(fraction)
+	if fraction > 0 {
+		fraction = math.Max(fraction, 0.02) // a small share is not the same as none
+	}
 	c := braille.New(width, height)
 	cx, cy := float64(width*2-1)/2, float64(height*4-1)/2
 	radius := math.Min(cx, cy) + 0.5

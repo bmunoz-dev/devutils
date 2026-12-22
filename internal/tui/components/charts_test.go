@@ -97,3 +97,49 @@ func TestRing(t *testing.T) {
 	}
 	checkSize(t, Ring(math.NaN(), 14, 7, "n/d"), 14, 7)
 }
+
+// peak is the height in dots of the highest dot of a chart, counted from the
+// bottom, or -1 if it is empty.
+func peak(lines []string) int {
+	for i, l := range lines {
+		best := 4
+		for _, r := range l {
+			if r < 0x2800 || r > 0x28FF {
+				continue
+			}
+			for row, mask := range []rune{0x01 | 0x08, 0x02 | 0x10, 0x04 | 0x20, 0x40 | 0x80} {
+				if (r-0x2800)&mask != 0 {
+					best = min(best, row)
+				}
+			}
+		}
+		if best < 4 {
+			return len(lines)*4 - 1 - (i*4 + best)
+		}
+	}
+	return -1
+}
+
+// A burst of one second must stay visible all the way as it scrolls, whatever
+// gaps of the dotted line it falls in.
+func TestLines_DottedKeepsShortBursts(t *testing.T) {
+	const window, height = 59, 3
+	for _, width := range []int{58, 60, 70, 80, 98} {
+		for age := range window {
+			values := make([]float64, window)
+			values[window-1-age] = 100
+			if got := peak(Lines(nil, values, window, width, height, 100)); got < 8 {
+				t.Errorf("width %d, %d s old: the peak is %d dots high of 11", width, age, got)
+			}
+		}
+	}
+}
+
+func TestSmallSharesAreVisible(t *testing.T) {
+	if got := Bar(0.001, 10); got != "█░░░░░░░░░" {
+		t.Errorf("Bar(0.001) = %q", got)
+	}
+	if small, none := inked(Ring(0.001, 14, 7, "")), inked(Ring(0, 14, 7, "")); small <= none {
+		t.Errorf("a small share draws %d dots, none draws %d", small, none)
+	}
+}
