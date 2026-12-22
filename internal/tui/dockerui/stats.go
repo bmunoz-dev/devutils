@@ -8,7 +8,7 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/docker"
 )
 
-// statsWindow is how many samples each sparkline keeps (about 60 s).
+// statsWindow is how many samples the charts of a container show (about 60 s).
 const statsWindow = 60
 
 // stream is one open stats subscription.

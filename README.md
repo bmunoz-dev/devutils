@@ -545,7 +545,7 @@ Se abre con `devutils docker`. Tiene tres pestañas:
 - **Imágenes**: tamaño, si están en uso, descarga y eliminación.
 - **Limpieza**: el plan de [`clean`](#devutils-docker-clean) y un asistente para elegir qué borrar.
 
-Las gráficas del contenedor cubren el último minuto: la CPU es un área cuya escala se ajusta al consumo (puede pasar de 100 % si usa varios núcleos), la memoria un anillo con la parte usada de su límite, y la red y el disco dos líneas, continua para lo que entra o se lee y punteada para lo que sale o se escribe. Se adaptan al tamaño de la terminal: a partir de unas 104 columnas se ven todas si hay altura suficiente; en 80×24 la memoria pasa a ser una barra y la red y el disco quedan en cifras; en 60 columnas hay una línea por métrica.
+Las gráficas del contenedor cubren el último minuto: la CPU es un área cuya escala se ajusta al consumo (puede pasar de 100 % si usa varios núcleos), la memoria un anillo con la parte usada de su límite, y la red y el disco dos líneas, continua para lo que entra o se lee y punteada para lo que sale o se escribe, con su propia escala. Se adaptan al tamaño de la terminal: a partir de unas 104 columnas se ven todas si hay altura suficiente; en 80×24 la memoria pasa a ser una barra y la red y el disco quedan en cifras; en 60 columnas hay una línea por métrica.
 
 El panel es en blanco y negro, como el menú: la selección va en video inverso y los errores en negrita. Los logs conservan los colores que imprima el propio contenedor.
 

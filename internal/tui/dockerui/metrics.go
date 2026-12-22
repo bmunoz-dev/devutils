@@ -284,6 +284,21 @@ func (m metrics) diskLine() string {
 	return m.label("DISCO") + "r " + output.Rate(in) + "  w " + output.Rate(out)
 }
 
+// rateTop is the top of the scale for a largest rate of v bytes per second:
+// 1, 2, 5, 10… 500 of the unit that suits it. NiceTop alone would count in
+// thousands, and its round numbers would read as "4.768MiB".
+func rateTop(v float64) float64 {
+	unit := 1024.0
+	for v > unit*1024 {
+		unit *= 1024
+	}
+	top := components.NiceTop(v/unit, 1)
+	if top > 500 {
+		top = 1024 // one of the next unit
+	}
+	return max(top*unit, minRateTop)
+}
+
 // ratesChart draws the two directions of a metric on one scale. The title is
 // also the legend: it shows the stroke of each one.
 func (m metrics) ratesChart(name, inMark, outMark string, pick func(docker.Rates) (in, out float64), plotH int) []string {
@@ -291,15 +306,28 @@ func (m metrics) ratesChart(name, inMark, outMark string, pick func(docker.Rates
 		return []string{m.heading(name, "…", m.width)}
 	}
 	var ins, outs []float64
-	top := float64(minRateTop)
+	highest := 0.0
 	for _, r := range m.rates {
 		in, out := pick(r)
 		ins, outs = append(ins, in), append(outs, out)
-		top = max(top, in, out)
+		highest = max(highest, in, out)
 	}
 	last := len(ins) - 1
 	value := "━ " + inMark + " " + output.Rate(ins[last]) + "   ┄ " + outMark + " " + output.Rate(outs[last])
+	lines := []string{m.heading(name, value, m.width)}
+
+	const scaleW = 6 // fits "500KiB", so both charts start at the same column
+	top := rateTop(highest)
 	// There is one rate less than samples.
-	return append([]string{m.heading(name, value, m.width)},
-		components.Lines(ins, outs, statsWindow-1, m.width, plotH, top)...)
+	for i, row := range components.Lines(ins, outs, statsWindow-1, m.width-scaleW-1, plotH, top) {
+		text := ""
+		switch i {
+		case 0:
+			text = output.Bytes(uint64(top))
+		case plotH - 1:
+			text = "0"
+		}
+		lines = append(lines, m.theme.Muted.Render(fmt.Sprintf("%*s", scaleW, text))+m.theme.Border.Render("│")+row)
+	}
+	return lines
 }

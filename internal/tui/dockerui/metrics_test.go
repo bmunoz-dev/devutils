@@ -62,7 +62,7 @@ func TestMetricLines_Layouts(t *testing.T) {
 	if strings.Contains(all, "…") {
 		t.Errorf("nothing should be cut in the wide layout:\n%s", all)
 	}
-	if red := from(wide, "RED"); len(red) < 2 || !hasBraille(red[1]) {
+	if red := from(wide, "RED"); len(red) < 4 || !hasBraille(strings.Join(red[1:4], "")) {
 		t.Errorf("wide layout should chart the network:\n%s", all)
 	}
 
@@ -207,7 +207,52 @@ func TestMetricLines_IdleNetworkStaysLow(t *testing.T) {
 		}
 	}
 	red := from(p.metricLines(samples, 70, 20), "RED")
-	if strings.TrimSpace(red[1]) != "" || strings.TrimSpace(red[2]) != "" {
+	if hasBraille(red[1]) || hasBraille(red[2]) {
 		t.Errorf("66 bytes fill the chart:\n%s", strings.Join(red[:4], "\n"))
+	}
+}
+
+func TestMetricLines_RateScale(t *testing.T) {
+	p := newTestPanel(t, fixture())
+	// fullWindow peaks at 6 KiB/s of network and 16 KiB/s of disk.
+	lines := p.metricLines(fullWindow(), 70, 20)
+	for name, top := range map[string]string{"RED": "10KiB│", "DISCO": "20KiB│"} {
+		chart := from(lines, name)
+		if !strings.Contains(chart[1], top) || !strings.Contains(chart[3], " 0│") {
+			t.Errorf("%s should show its scale, from 0 to %s:\n%s", name, top, strings.Join(chart[:4], "\n"))
+		}
+	}
+}
+
+func TestRateTop(t *testing.T) {
+	const kib, mib = 1024.0, 1024.0 * 1024
+	for v, want := range map[float64]float64{
+		0: kib, 66: kib, 3 * kib: 5 * kib, 300 * kib: 500 * kib,
+		700 * kib: mib, 1010 * kib: mib, mib: mib, 4.9 * mib: 5 * mib,
+	} {
+		if got := rateTop(v); got != want {
+			t.Errorf("rateTop(%v) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+// In a very short terminal the blank lines go first, then the metrics.
+func TestPanel_ShortTerminalKeepsPorts(t *testing.T) {
+	fake := fixture()
+	fake.Stats = map[string][]docker.StatsSample{"api1": fullWindow()}
+	p := newTestPanel(t, fake)
+	drain(t, p, p.Init())
+	press(t, p, "down")
+	for _, width := range []int{120, 80, 60} {
+		for height := 9; height <= 24; height++ {
+			p.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			v := view(p)
+			if !strings.Contains(v, "Puertos") || !strings.Contains(v, "Imagen") {
+				t.Errorf("%dx%d: ports and image should be visible:\n%s", width, height, v)
+			}
+			if n := strings.Count(v, "\n") + 1; n > height {
+				t.Errorf("%dx%d: %d lines", width, height, n)
+			}
+		}
 	}
 }

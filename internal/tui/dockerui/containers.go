@@ -188,30 +188,41 @@ func (p *Panel) groupDetail(r row) []string {
 	}
 }
 
-// detailExtraLines is what containerDetail prints around the metrics: the name
-// and a blank line above; a blank line, the ports and the image below.
-const detailExtraLines = 5
-
 // containerDetail shows the live metrics of a container, its ports and image.
+// When the height is short, the blank lines go first and then the metrics:
+// the ports and the image are always there.
 func (p *Panel) containerDetail(c docker.Container, width int) []string {
 	t := p.theme
 	dot := t.Dim.Render("○")
 	if c.State == docker.StateRunning {
 		dot = t.OK.Render("●")
 	}
-	lines := []string{t.Title.Render(c.Name) + "  " + dot + " " + containerStateText(c.State), ""}
+	lines := []string{t.Title.Render(c.Name) + "  " + dot + " " + containerStateText(c.State)}
 
+	const fixed, blanks, compact = 3, 2, 4 // name, ports and image; compact metrics
+	room := p.bodyHeight() - fixed
+	spaced := room >= blanks+compact
+	if spaced {
+		room -= blanks
+		lines = append(lines, "")
+	}
+
+	var body []string
 	samples := p.stats.samples(c.ID)
 	switch {
 	case c.State != docker.StateRunning:
-		lines = append(lines, t.Dim.Render("Sin métricas: el contenedor no está en ejecución."))
+		body = append(body, t.Dim.Render("Sin métricas: el contenedor no está en ejecución."))
 	case len(samples) == 0:
-		lines = append(lines, t.Dim.Render("esperando datos…"))
+		body = append(body, t.Dim.Render("esperando datos…"))
 	default:
-		lines = append(lines, p.metricLines(samples, width, p.bodyHeight()-detailExtraLines)...)
+		body = p.metricLines(samples, width, room)
 	}
 
-	return append(lines, "",
+	lines = append(lines, body[:min(len(body), max(room, 0))]...)
+	if spaced {
+		lines = append(lines, "")
+	}
+	return append(lines,
 		t.Muted.Render("Puertos ")+portsText(c.Ports),
 		t.Muted.Render("Imagen  ")+c.Image,
 	)

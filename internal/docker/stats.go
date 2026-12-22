@@ -91,7 +91,7 @@ func RatesBetween(prev, cur StatsSample) Rates {
 }
 
 // Ring is a fixed-capacity buffer that keeps the most recent values; the
-// panel uses it as the sliding window behind each sparkline.
+// panel uses it as the sliding window behind the charts.
 type Ring[T any] struct {
 	buf   []T
 	start int // index of the oldest value
