@@ -220,7 +220,7 @@ func TestPanel_SelectionSurvivesReload(t *testing.T) {
 	}
 }
 
-func TestPanel_StatsUpdateSparkline(t *testing.T) {
+func TestPanel_StatsUpdateCharts(t *testing.T) {
 	fake := fixture()
 	t0 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	sample := func(i int, cpu float64) docker.StatsSample {
@@ -239,14 +239,14 @@ func TestPanel_StatsUpdateSparkline(t *testing.T) {
 	if !strings.Contains(cpu, "42.5%") {
 		t.Errorf("CPU line should show the last sample: %q", cpu)
 	}
-	if !strings.ContainsAny(cpu, "▁▂▃▄▅▆▇█") {
-		t.Errorf("CPU line should have a sparkline: %q", cpu)
+	if !hasBraille(view(p)) {
+		t.Errorf("the CPU should have a chart:\n%s", view(p))
 	}
 	if mem := lineWith(p, "MEM"); !strings.Contains(mem, "102MiB") || !strings.Contains(mem, "2GiB") {
 		t.Errorf("MEM line should show used/limit: %q", mem)
 	}
-	if net := lineWith(p, "NET"); !strings.Contains(net, "1KiB/s") {
-		t.Errorf("NET line should show the rx rate: %q", net)
+	if net := lineWith(p, "RED"); !strings.Contains(net, "1KiB/s") {
+		t.Errorf("RED line should show the rx rate: %q", net)
 	}
 	if !strings.Contains(lineWith(p, "Puertos"), "3000→3000") || !strings.Contains(view(p), "node:22") {
 		t.Errorf("detail should show ports and image:\n%s", view(p))
@@ -321,8 +321,8 @@ func TestPanel_WindowsContainerShowsNA(t *testing.T) {
 	drain(t, p, p.Init())
 	press(t, p, "down")
 
-	if disk := lineWith(p, "DISK"); !strings.Contains(disk, "n/d") || strings.Contains(disk, "0B/s") {
-		t.Errorf("DISK should be n/d, never a fake 0: %q", disk)
+	if disk := lineWith(p, "DISCO"); !strings.Contains(disk, "n/d") || strings.Contains(disk, "0B/s") {
+		t.Errorf("DISCO should be n/d, never a fake 0: %q", disk)
 	}
 	if cpu := lineWith(p, "CPU"); !strings.Contains(cpu, "n/d") {
 		t.Errorf("CPU should be n/d: %q", cpu)

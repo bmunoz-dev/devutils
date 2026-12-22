@@ -9,7 +9,6 @@ import (
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/output"
-	"github.com/bmunoz-dev/devutils/internal/tui/components"
 )
 
 // This file holds the containers tab: the tree on the left (projects and
@@ -189,6 +188,10 @@ func (p *Panel) groupDetail(r row) []string {
 	}
 }
 
+// detailExtraLines is what containerDetail prints around the metrics: the name
+// and a blank line above; a blank line, the ports and the image below.
+const detailExtraLines = 5
+
 // containerDetail shows the live metrics of a container, its ports and image.
 func (p *Panel) containerDetail(c docker.Container, width int) []string {
 	t := p.theme
@@ -205,60 +208,13 @@ func (p *Panel) containerDetail(c docker.Container, width int) []string {
 	case len(samples) == 0:
 		lines = append(lines, t.Dim.Render("esperando datos…"))
 	default:
-		lines = append(lines, p.metricLines(samples, width)...)
+		lines = append(lines, p.metricLines(samples, width, p.bodyHeight()-detailExtraLines)...)
 	}
 
 	return append(lines, "",
 		t.Muted.Render("Puertos ")+portsText(c.Ports),
 		t.Muted.Render("Imagen  ")+c.Image,
 	)
-}
-
-// metricLines renders CPU and MEM sparklines plus NET and DISK rates.
-// samples is non-empty. A metric that does not exist shows "n/d"; rates need
-// two samples and show "…" until the second one arrives.
-func (p *Panel) metricLines(samples []docker.StatsSample, width int) []string {
-	t := p.theme
-	last := samples[len(samples)-1]
-	label := func(s string) string { return t.Muted.Render(fmt.Sprintf("%-5s", s)) }
-
-	// The sparkline gets what the label (5) and the widest value (~22) leave.
-	sparkW := min(max(width-5-22, 0), statsWindow)
-	spark := func(values []float64, top float64) string {
-		if sparkW < 4 {
-			return ""
-		}
-		return t.Accent.Render(components.Sparkline(values, sparkW, top)) + " "
-	}
-
-	cpu, mem := label("CPU")+output.NA, label("MEM")+output.NA
-	if last.CPUAvailable {
-		values, top := make([]float64, len(samples)), 100.0 // 100 % unless several cores push it higher
-		for i, s := range samples {
-			values[i] = s.CPUPercent
-			top = max(top, s.CPUPercent)
-		}
-		cpu = label("CPU") + spark(values, top) + output.Percent(last.CPUPercent)
-	}
-	if last.MemAvailable {
-		values := make([]float64, len(samples))
-		for i, s := range samples {
-			values[i] = float64(s.MemUsage)
-		}
-		mem = label("MEM") + spark(values, float64(last.MemLimit)) +
-			output.Bytes(last.MemUsage) + " / " + output.Bytes(last.MemLimit)
-	}
-
-	net, disk := label("NET")+"…", label("DISK")+"…"
-	if n := len(samples); n >= 2 {
-		r := docker.RatesBetween(samples[n-2], samples[n-1])
-		net = label("NET") + "↓ " + output.Rate(r.NetRx) + "  ↑ " + output.Rate(r.NetTx)
-		disk = label("DISK") + "r " + output.Rate(r.BlkRead) + "  w " + output.Rate(r.BlkWrite)
-	}
-	if !last.BlkAvailable {
-		disk = label("DISK") + output.NA
-	}
-	return []string{cpu, mem, net, disk}
 }
 
 // portsText is docker.PortsText, or "ninguno" when there are no ports.

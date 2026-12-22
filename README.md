@@ -541,9 +541,13 @@ dvu dstatus              # ¿está corriendo el motor?
 
 Se abre con `devutils docker`. Tiene tres pestañas:
 
-- **Contenedores**: agrupados por proyecto de Compose, con CPU y memoria en vivo (y una pequeña gráfica de su evolución). Al seleccionar un proyecto se ve su carpeta y su estado.
+- **Contenedores**: agrupados por proyecto de Compose, con la CPU de cada uno en vivo. Al seleccionar un contenedor se ven sus gráficas a la derecha; al seleccionar un proyecto, su carpeta y su estado.
 - **Imágenes**: tamaño, si están en uso, descarga y eliminación.
 - **Limpieza**: el plan de [`clean`](#devutils-docker-clean) y un asistente para elegir qué borrar.
+
+Las gráficas del contenedor cubren el último minuto: la CPU es un área cuya escala se ajusta al consumo (puede pasar de 100 % si usa varios núcleos), la memoria un anillo con la parte usada de su límite, y la red y el disco dos líneas, continua para lo que entra o se lee y punteada para lo que sale o se escribe. Se adaptan al tamaño de la terminal: a partir de unas 104 columnas se ven todas si hay altura suficiente; en 80×24 la memoria pasa a ser una barra y la red y el disco quedan en cifras; en 60 columnas hay una línea por métrica.
+
+El panel es en blanco y negro, como el menú: la selección va en video inverso y los errores en negrita. Los logs conservan los colores que imprima el propio contenedor.
 
 La barra inferior muestra siempre las teclas útiles para lo seleccionado; `?` abre la ayuda completa.
 
@@ -692,6 +696,7 @@ Organización del código:
 | `internal/docker` | Lógica de Docker: la interfaz `Service`, su implementación con el SDK de Moby, endpoint, arranque del motor, Compose, plan de limpieza |
 | `internal/docker/dockertest` | Doble de `Service` para las pruebas |
 | `internal/tui` | Tema, menú y componentes reutilizables de la interfaz de terminal |
+| `internal/tui/braille` | Lienzo de puntos braille que comparten el menú y las gráficas |
 | `internal/tui/dockerui` | El panel de Docker |
 | `internal/config` | Lectura de `config.toml` y de las variables `DEVUTILS_*` |
 | `internal/output` | Impresión de tablas, JSON y formatos (tamaños, porcentajes) |
