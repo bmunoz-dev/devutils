@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
 
@@ -50,7 +51,23 @@ func main() {
 		// Read (never written) before autostarting Docker Desktop, to warn
 		// when it is going to open its window.
 		DesktopSettings: docker.DesktopSettingsFiles(runtime.GOOS, home, os.Getenv("APPDATA")),
+		OpenBrowser:     openBrowser,
 	})
 	stop() // os.Exit skips deferred calls
 	os.Exit(exitcode.Code(err))
+}
+
+// openBrowser shows target, a file: or http: address, in the default browser.
+func openBrowser(target string) error {
+	cmd := exec.Command("xdg-open", target)
+	if runtime.GOOS == "windows" {
+		// `start` belongs to cmd.exe, which would interpret the & of an address.
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// The browser may outlive us: do not wait, only collect it if it ends.
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

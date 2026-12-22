@@ -137,3 +137,21 @@ func TestLoad_NonPositiveIntervalRejected(t *testing.T) {
 		t.Fatal("expected error for zero interval")
 	}
 }
+
+func TestLoad_MarkdownAuthor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[markdown]\nauthor = \"Ana\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range map[string]string{"": "Ana", "Luis": "Luis"} {
+		cfg, err := Load(path, func(k string) string {
+			if k == "DEVUTILS_MARKDOWN_AUTHOR" {
+				return env
+			}
+			return ""
+		})
+		if err != nil || cfg.Markdown.Author != want {
+			t.Errorf("env %q: author = %q, %v; want %q", env, cfg.Markdown.Author, err, want)
+		}
+	}
+}

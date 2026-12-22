@@ -17,9 +17,10 @@ import (
 
 // Config is the full devutils configuration.
 type Config struct {
-	Engine  EngineConfig  `toml:"engine"`
-	Compose ComposeConfig `toml:"compose"`
-	UI      UIConfig      `toml:"ui"`
+	Engine   EngineConfig   `toml:"engine"`
+	Compose  ComposeConfig  `toml:"compose"`
+	UI       UIConfig       `toml:"ui"`
+	Markdown MarkdownConfig `toml:"markdown"`
 }
 
 // EngineConfig controls how devutils talks to the Docker engine.
@@ -40,6 +41,12 @@ type UIConfig struct {
 	Theme           string   `toml:"theme"`
 	// Shell used by "exec"; empty means auto-detect (bash, then sh).
 	Shell string `toml:"shell"`
+}
+
+// MarkdownConfig holds settings for the Markdown utility.
+type MarkdownConfig struct {
+	// Author signs the documents exported with --entrega.
+	Author string `toml:"author"`
 }
 
 // Duration wraps time.Duration so it is written in TOML as text such as "2s".
@@ -130,6 +137,9 @@ func applyEnv(cfg *Config, env func(string) string) error {
 	}
 	if v := env("DEVUTILS_UI_SHELL"); v != "" {
 		cfg.UI.Shell = v
+	}
+	if v := env("DEVUTILS_MARKDOWN_AUTHOR"); v != "" {
+		cfg.Markdown.Author = v
 	}
 	return nil
 }

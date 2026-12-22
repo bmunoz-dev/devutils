@@ -1,0 +1,116 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bmunoz-dev/devutils/internal/config"
+	"github.com/bmunoz-dev/devutils/internal/markdown"
+	"github.com/bmunoz-dev/devutils/internal/output"
+)
+
+// newMarkdownCmd builds the `markdown` command group.
+func newMarkdownCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "markdown",
+		Aliases: []string{"md"},
+		Short:   "Convierte documentos Markdown a HTML",
+		Args:    noArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	cmd.AddCommand(newMarkdownHTMLCmd(deps))
+	return cmd
+}
+
+// markdownEnv is the context of a Markdown command: its global flags and the
+// printer. It has nothing to do with Docker.
+type markdownEnv struct {
+	deps             Deps
+	printer          *output.Printer
+	json, quiet, yes bool
+}
+
+func newMarkdownEnv(deps Deps, cmd *cobra.Command) *markdownEnv {
+	flags := cmd.Flags()
+	e := &markdownEnv{deps: deps, printer: output.NewWithEnv(deps.Stdout, deps.Stderr, deps.Env)}
+	e.json, _ = flags.GetBool("json")
+	e.quiet, _ = flags.GetBool("quiet")
+	e.yes, _ = flags.GetBool("yes")
+	return e
+}
+
+// info writes a message to stderr unless --quiet was given.
+func (e *markdownEnv) info(format string, a ...any) {
+	if !e.quiet {
+		e.printer.Infof(format+"\n", a...)
+	}
+}
+
+// maxSameWarning is how many warnings of one type are written in full. A
+// document with fifty local links would hide everything else.
+const maxSameWarning = 5
+
+// warn writes the warnings of a document to stderr.
+func (e *markdownEnv) warn(ws []markdown.Warning) {
+	seen := map[string]int{}
+	for _, w := range ws {
+		if seen[w.Type]++; seen[w.Type] <= maxSameWarning {
+			e.info("%s", warningText(w))
+		}
+	}
+	for _, w := range ws { // in order, unlike going through the map
+		if more := seen[w.Type] - maxSameWarning; more > 0 {
+			e.info("aviso: %d más como «%s» (con --json se ven todos)", more, w.Type)
+			seen[w.Type] = 0
+		}
+	}
+}
+
+func warningText(w markdown.Warning) string {
+	if w.Line == 0 {
+		return "aviso: " + w.Message
+	}
+	return fmt.Sprintf("aviso, línea %d: %s", w.Line, w.Message)
+}
+
+// open shows target in the browser. Not being able to is not a failure: the
+// user can still open it by hand.
+func (e *markdownEnv) open(target string) {
+	err := fmt.Errorf("no hay navegador")
+	if e.deps.OpenBrowser != nil {
+		err = e.deps.OpenBrowser(target)
+	}
+	if err != nil {
+		e.info("aviso: no se pudo abrir el navegador (%v); abre %s", err, target)
+	}
+}
+
+// pageFlags are the options shared by the commands that make a page.
+type pageFlags struct {
+	delivery                  bool
+	author, date, title, root string
+}
+
+func (f *pageFlags) add(cmd *cobra.Command) {
+	fs := cmd.Flags()
+	fs.BoolVar(&f.delivery, "entrega", false, "añade un encabezado con título, autor y fecha")
+	fs.StringVar(&f.author, "author", "", "autor de la entrega (implica --entrega)")
+	fs.StringVar(&f.date, "date", "", "fecha de la entrega, como 2026-12-22 o un texto (implica --entrega)")
+	fs.StringVar(&f.title, "title", "", "título de la página")
+	fs.StringVar(&f.root, "root", "", "carpeta de la que no salen las imágenes y enlaces (por defecto, la del repositorio o la bóveda)")
+}
+
+// options combines the flags with the author of the config.
+func (f *pageFlags) options(cfg config.Config) markdown.PageOptions {
+	return markdown.PageOptions{
+		Delivery: f.delivery || f.author != "" || f.date != "",
+		Title:    f.title, Author: f.author, Date: f.date,
+		DefaultAuthor: cfg.Markdown.Author,
+	}
+}
+
+// completeDocuments lets the shell suggest folders and Markdown files.
+func completeDocuments(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return []string{"md", "markdown"}, cobra.ShellCompDirectiveFilterFileExt
+}

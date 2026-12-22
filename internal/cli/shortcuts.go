@@ -11,11 +11,14 @@ import (
 // their own section of the root help.
 const groupDockerShortcuts = "docker-shortcuts"
 
+// groupMarkdownShortcuts is the same for the Markdown ones.
+const groupMarkdownShortcuts = "markdown-shortcuts"
+
 // addDockerShortcuts hangs a short form of each `docker` subcommand from the
 // root: `dps` is `docker ps`. `docker engine status` also gets its own,
 // `dstatus`, so checking the engine takes a single word.
 //
-// Every utility gets its own prefix letter (d = Docker), so a future `gps`
+// Every utility gets its own prefix letter (d = Docker, m = Markdown), so a future `gps`
 // or `kps` cannot collide with these.
 //
 // A Cobra command can only have one parent, so the same *cobra.Command cannot
@@ -43,17 +46,23 @@ func addDockerShortcuts(root *cobra.Command, deps Deps) {
 		{"dclean", newCleanCmd(deps)},
 		{"deng", newEngineCmd(deps)},
 	} {
-		root.AddCommand(asShortcut(s.cmd, s.name, "docker "+s.cmd.Name()))
+		root.AddCommand(asShortcut(s.cmd, s.name, "docker "+s.cmd.Name(), groupDockerShortcuts))
 	}
-	root.AddCommand(asShortcut(newEngineStatusCmd(deps), "dstatus", "docker engine status"))
+	root.AddCommand(asShortcut(newEngineStatusCmd(deps), "dstatus", "docker engine status", groupDockerShortcuts))
+}
+
+// addMarkdownShortcuts does the same for `markdown`, with the letter m.
+func addMarkdownShortcuts(root *cobra.Command, deps Deps) {
+	root.AddGroup(&cobra.Group{ID: groupMarkdownShortcuts, Title: "Atajos de Markdown:"})
+	root.AddCommand(asShortcut(newMarkdownHTMLCmd(deps), "mhtml", "markdown html", groupMarkdownShortcuts))
 }
 
 // asShortcut renames cmd, keeping the arguments of its usage line
 // ("logs <contenedor>" becomes "dlog <contenedor>"), and makes its help say
-// that it stands for the command full.
-func asShortcut(cmd *cobra.Command, name, full string) *cobra.Command {
+// that it stands for the command full, in the section group.
+func asShortcut(cmd *cobra.Command, name, full, group string) *cobra.Command {
 	cmd.Use = name + strings.TrimPrefix(cmd.Use, cmd.Name())
 	cmd.Short = fmt.Sprintf("%s [%s]", cmd.Short, full)
-	cmd.GroupID = groupDockerShortcuts
+	cmd.GroupID = group
 	return cmd
 }

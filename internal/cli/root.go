@@ -51,6 +51,10 @@ type Deps struct {
 	// docker.DesktopSettingsFiles). Empty means "do not check"; tests leave
 	// it empty or point it to a temporary file.
 	DesktopSettings []string
+
+	// OpenBrowser shows a file: or http: address in the user's browser. It
+	// does not wait for it. Nil means there is no browser.
+	OpenBrowser func(target string) error
 }
 
 // Names the binary answers to: the full one and its short form.
@@ -130,8 +134,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	pf.BoolP("yes", "y", false, "responde sí a las confirmaciones")
 	pf.Bool("no-start", false, "no arranca el motor de Docker si está apagado")
 
-	root.AddCommand(newVersionCmd(deps), newCompletionCmd(), newDockerCmd(deps))
+	root.AddCommand(newVersionCmd(deps), newCompletionCmd(), newDockerCmd(deps), newMarkdownCmd(deps))
 	addDockerShortcuts(root, deps)
+	addMarkdownShortcuts(root, deps)
 	translateHelpFlags(root)
 	// Cobra adds the help command to the tree only when it executes, so
 	// translateHelpFlags(root) cannot reach it: give it its flag here.
