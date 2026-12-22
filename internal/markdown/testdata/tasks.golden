@@ -1,0 +1,4 @@
+<ul>
+<li><input checked="" disabled="" type="checkbox"> Hecho</li>
+<li><input disabled="" type="checkbox"> Pendiente</li>
+</ul>

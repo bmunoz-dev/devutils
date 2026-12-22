@@ -1,0 +1,14 @@
+<table>
+<thead>
+<tr>
+<th style="text-align:right">Puerto</th>
+<th style="text-align:left">Servicio</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">5432</td>
+<td style="text-align:left"><code>db</code></td>
+</tr>
+</tbody>
+</table>

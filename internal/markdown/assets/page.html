@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{{.Generator}}">
+<meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
+<title>{{.Title}}</title>
+<style>
+{{.CSS}}</style>
+</head>
+<body{{if .Contents}} class="has-toc"{{end}}>
+{{- if .Contents}}
+<details class="toc">
+<summary>Contenido</summary>
+<ul>
+{{- range .Contents}}
+<li class="level-{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
+{{- end}}
+</ul>
+</details>
+{{- end}}
+<main>
+{{- if .Delivery}}
+<header class="delivery">
+<h1>{{.Title}}</h1>
+<p>{{if .Author}}<span class="author">{{.Author}}</span> · {{end}}<span class="date">{{.Date}}</span></p>
+</header>
+{{- end}}
+<article id="content">
+{{.Body}}</article>
+</main>
+{{- range .Scripts}}
+<script>{{.}}</script>
+{{- end}}
+</body>
+</html>
