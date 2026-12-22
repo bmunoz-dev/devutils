@@ -134,9 +134,10 @@ func copyLines(w io.Writer, r io.Reader, grep string) error {
 	return sc.Err()
 }
 
-// ---- start / stop / restart ----
+// ---- start / restart / stop ----
 
-// lifecycleAction describes one of the simple container verbs.
+// lifecycleAction describes one of the simple container verbs. stop is not
+// one of them: it can also act on every container, see newStopCmd.
 type lifecycleAction struct {
 	use, short string
 	done       string                      // past participle for the ✓ line
@@ -147,8 +148,6 @@ type lifecycleAction struct {
 var (
 	lifecycleStart = lifecycleAction{"start", "Inicia contenedores", "iniciado", stoppedContainer,
 		func(ctx context.Context, s docker.Service, id string) error { return s.StartContainer(ctx, id) }}
-	lifecycleStop = lifecycleAction{"stop", "Detiene contenedores", "detenido", runningContainer,
-		func(ctx context.Context, s docker.Service, id string) error { return s.StopContainer(ctx, id) }}
 	lifecycleRestart = lifecycleAction{"restart", "Reinicia contenedores", "reiniciado", anyContainer,
 		func(ctx context.Context, s docker.Service, id string) error { return s.RestartContainer(ctx, id) }}
 )
@@ -174,6 +173,62 @@ func newLifecycleCmd(deps Deps, a lifecycleAction) *cobra.Command {
 			return applyEach(e, cs, a.done, func(c docker.Container) error { return a.call(ctx, svc, c.ID) })
 		},
 	}
+}
+
+func newStopCmd(deps Deps) *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:               "stop [contenedor]...",
+		ValidArgsFunction: completeContainers(deps, -1, runningContainer),
+		Short:             "Detiene uno, varios o todos los contenedores",
+		Long: "Detiene los contenedores indicados.\n\n" +
+			"Sin nombres abre una lista para elegir uno de los que están en ejecución, o todos.\n" +
+			"Con --all los detiene todos sin preguntar.",
+		Args: needArgs(0, -1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Checked before anything else, so a mistake does not start the engine.
+			switch {
+			case all && len(args) > 0:
+				return usageErrorf("--all detiene todos los contenedores: no se combina con nombres")
+			case !all && len(args) == 0 && !isTTY(deps):
+				return usageErrorf("indica qué contenedores detener, o usa --all para detenerlos todos")
+			}
+			ctx := cmd.Context()
+			e := newDockerEnv(deps, cmd)
+			defer e.close()
+			svc, err := e.ready(ctx)
+			if err != nil {
+				return err
+			}
+			cs, err := e.containersToStop(ctx, svc, args, all)
+			if err != nil {
+				return err
+			}
+			return applyEach(e, cs, "detenido", func(c docker.Container) error { return svc.StopContainer(ctx, c.ID) })
+		},
+	}
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "detiene todos los contenedores en ejecución")
+	return cmd
+}
+
+// containersToStop returns the named containers or, without names, the
+// running ones: all of them, or those chosen in the menu.
+func (e *dockerEnv) containersToStop(ctx context.Context, svc docker.Service, names []string, all bool) ([]docker.Container, error) {
+	if len(names) > 0 {
+		return e.resolveAll(ctx, svc, names)
+	}
+	running, err := svc.ListContainers(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(running) == 0 {
+		e.info("No hay contenedores en ejecución.")
+		return nil, nil
+	}
+	if all {
+		return running, nil
+	}
+	return pickOneOrAll(e.deps, "¿Qué contenedor quieres detener?", running)
 }
 
 // applyEach runs fn on every container. A failure does not stop the others;

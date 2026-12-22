@@ -331,3 +331,85 @@ func TestDocker_ClosesServiceAfterCommand(t *testing.T) {
 		}
 	}
 }
+
+// ---- stop without names ----
+
+func TestStop_All(t *testing.T) {
+	for _, args := range [][]string{{"docker", "stop", "--all"}, {"dstop", "-a"}} {
+		h := newHarness(t)
+		if err := h.run(args...); err != nil {
+			t.Fatal(err)
+		}
+		// "old" is already stopped, so it is left alone.
+		want := "StopContainer aaa111|StopContainer bbb222"
+		if got := strings.Join(h.svc.CallLog(), "|"); got != want {
+			t.Errorf("%v: calls = %v, want %v", args, got, want)
+		}
+	}
+}
+
+func TestStop_AllKeepsGoingAfterAFailure(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Errs = map[string]error{"StopContainer": errors.New("boom")}
+	err := h.run("docker", "stop", "--all")
+	if exitcode.Code(err) != 1 || len(h.svc.CallLog()) != 2 {
+		t.Errorf("Code = %d, calls = %v", exitcode.Code(err), h.svc.CallLog())
+	}
+}
+
+func TestStop_AllWithNamesIsUsageError(t *testing.T) {
+	h := newHarness(t)
+	err := h.run("docker", "stop", "api", "--all")
+	if exitcode.Code(err) != 2 || len(h.svc.CallLog()) != 0 {
+		t.Errorf("Code = %d, calls = %v", exitcode.Code(err), h.svc.CallLog())
+	}
+}
+
+// A script that forgets the name must not stop anything, nor wait for a menu.
+func TestStop_NoNamesNoTTY(t *testing.T) {
+	h := newHarness(t)
+	err := h.run("docker", "stop")
+	if exitcode.Code(err) != 2 || len(h.svc.CallLog()) != 0 {
+		t.Fatalf("Code = %d, calls = %v", exitcode.Code(err), h.svc.CallLog())
+	}
+	if !strings.Contains(err.Error(), "--all") {
+		t.Errorf("the message should mention --all: %v", err)
+	}
+}
+
+func TestStop_NothingRunning(t *testing.T) {
+	h := newHarness(t)
+	h.deps.IsTTY = func() bool { return true }
+	h.svc.Containers = h.svc.Containers[2:] // only "old", stopped
+	for _, args := range [][]string{{"docker", "stop"}, {"docker", "stop", "--all"}} {
+		h.errBuf.Reset()
+		if err := h.run(args...); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.errBuf.String(), "No hay contenedores en ejecución") {
+			t.Errorf("%v: stderr = %q", args, h.errBuf)
+		}
+	}
+}
+
+// The menu itself, driven with real key presses through stdin.
+func TestStop_Menu(t *testing.T) {
+	const up, down, enter = "\x1b[A", "\x1b[B", "\r"
+	for name, tc := range map[string]struct{ keys, want string }{
+		"the first container is preselected": {enter, "StopContainer aaa111"},
+		"another container":                  {down + enter, "StopContainer bbb222"},
+		"all of them":                        {up + enter, "StopContainer aaa111|StopContainer bbb222"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.deps.IsTTY = func() bool { return true }
+			h.deps.Stdin = strings.NewReader(tc.keys)
+			if err := h.run("dstop"); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(h.svc.CallLog(), "|"); got != tc.want {
+				t.Errorf("calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

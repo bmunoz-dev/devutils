@@ -31,7 +31,7 @@ func addDockerShortcuts(root *cobra.Command, deps Deps) {
 		{"dps", newPsCmd(deps)},
 		{"dlog", newLogsCmd(deps)},
 		{"dstart", newLifecycleCmd(deps, lifecycleStart)},
-		{"dstop", newLifecycleCmd(deps, lifecycleStop)},
+		{"dstop", newStopCmd(deps)},
 		{"drestart", newLifecycleCmd(deps, lifecycleRestart)},
 		{"drm", newRmCmd(deps)},
 		{"dstat", newStatsCmd(deps)},

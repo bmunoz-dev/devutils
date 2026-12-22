@@ -38,7 +38,7 @@ func newDockerCmd(deps Deps) *cobra.Command {
 		newPsCmd(deps),
 		newLogsCmd(deps),
 		newLifecycleCmd(deps, lifecycleStart),
-		newLifecycleCmd(deps, lifecycleStop),
+		newStopCmd(deps),
 		newLifecycleCmd(deps, lifecycleRestart),
 		newRmCmd(deps),
 		newStatsCmd(deps),

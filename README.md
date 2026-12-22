@@ -247,15 +247,23 @@ devutils docker logs api --since 1h --grep error
 
 ### `devutils docker start`, `stop` y `restart`
 
-Inician, detienen o reinician uno o varios contenedores. Cada uno se indica como se explica en [Cómo indicar un contenedor](#cómo-indicar-un-contenedor).
+Inician, detienen o reinician uno o varios contenedores; `stop` también puede detenerlos todos. Cada uno se indica como se explica en [Cómo indicar un contenedor](#cómo-indicar-un-contenedor).
 
 ```sh
 devutils docker start <contenedor>...
-devutils docker stop <contenedor>...
+devutils docker stop [contenedor]...
 devutils docker restart <contenedor>...
 ```
 
+Sin nombres, `stop` muestra los contenedores en ejecución para elegir uno, o «Todos». Sin terminal no hay lista: termina con código 2 si no se indican nombres ni `--all`.
+
+| Opción | Efecto |
+| --- | --- |
+| `-a`, `--all` | Solo en `stop`: detiene todos los contenedores en ejecución, sin preguntar |
+
 ```sh
+devutils docker stop                # elegir uno, o todos, de una lista
+devutils docker stop --all          # detenerlos todos
 devutils docker stop api db
 devutils docker restart portfolio
 ```
@@ -530,6 +538,7 @@ Un atajo acepta las mismas opciones y argumentos que su comando completo y pide 
 ```sh
 dvu dps -a
 dvu dlog api -f --tail 50
+dvu dstop                # elige qué contenedor detener, o todos
 dvu dup                  # levanta el proyecto de la carpeta actual
 dvu dclean --dry-run
 dvu dstatus              # ¿está corriendo el motor?

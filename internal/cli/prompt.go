@@ -45,6 +45,24 @@ func pickContainer(d Deps, cands []docker.Container) (docker.Container, error) {
 	return cands[chosen], nil
 }
 
+// allChosen is the value of the "Todos" option of oneOrAllForm; the other
+// options are indexes, which are never negative.
+const allChosen = -1
+
+// pickOneOrAll lets the user choose one container or all of them. Callers
+// check first that there is a terminal.
+func pickOneOrAll(d Deps, question string, cands []docker.Container) ([]docker.Container, error) {
+	chosen := 0 // start on a container: enter by accident must not mean "all"
+	form := oneOrAllForm(question, cands, &chosen).WithInput(d.Stdin).WithOutput(d.Stdout)
+	if err := form.Run(); err != nil {
+		return nil, promptError(err)
+	}
+	if chosen == allChosen {
+		return cands, nil
+	}
+	return cands[chosen : chosen+1], nil
+}
+
 // confirmForm builds the yes/no form of confirm, bound to ok.
 //
 // huh's help line is English ("toggle • submit • y Yes") and its texts can't
@@ -71,13 +89,31 @@ func promptKeyMap() *huh.KeyMap {
 // pickerForm builds the form of pickContainer; chosen receives the index
 // of the chosen candidate.
 func pickerForm(cands []docker.Container, chosen *int) *huh.Form {
+	return selectForm("Varios contenedores coinciden, elige uno", containerOptions(cands), chosen)
+}
+
+// oneOrAllForm builds the form of pickOneOrAll; chosen receives the index of
+// the chosen candidate or allChosen.
+func oneOrAllForm(question string, cands []docker.Container, chosen *int) *huh.Form {
+	all := huh.NewOption(fmt.Sprintf("Todos (%d)", len(cands)), allChosen)
+	return selectForm(question, append([]huh.Option[int]{all}, containerOptions(cands)...), chosen)
+}
+
+// containerOptions turns containers into options whose value is their index.
+func containerOptions(cands []docker.Container) []huh.Option[int] {
 	options := make([]huh.Option[int], len(cands))
 	for i, c := range cands {
 		options[i] = huh.NewOption(fmt.Sprintf("%s (%s)", containerName(c), c.Image), i)
 	}
+	return options
+}
+
+// selectForm is a list to choose one option from. It starts on the option
+// whose value chosen already has.
+func selectForm(title string, options []huh.Option[int], chosen *int) *huh.Form {
 	return huh.NewForm(huh.NewGroup(
 		huh.NewSelect[int]().
-			Title("Varios contenedores coinciden, elige uno").
+			Title(title).
 			Description("Muévete con ↑/↓, escribe / para filtrar y pulsa enter para elegir").
 			Options(options...).
 			Value(chosen),
