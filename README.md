@@ -1,8 +1,13 @@
 # devutils
 
-devutils es una colección de utilidades de desarrollo para la terminal. La primera es un ayudante de Docker: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Funciona en Linux (con Docker Desktop o con el motor nativo) y en Windows (con Docker Desktop o con otro motor accesible, por ejemplo uno en WSL2). Si Docker Desktop está apagado, puede arrancarlo por ti.
+devutils es una colección de utilidades de desarrollo para la terminal. Hoy tiene dos:
 
-Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las utilidades. Hoy solo Docker está disponible; Markdown → HTML, Generador de tests, Monitor de rendimiento y Analizador de logs aparecen como «próximamente».
+- **Docker**: comandos para el día a día (`ps`, `logs`, `shell`, `clean`, Compose…) y un panel interactivo con CPU y memoria en vivo, logs, inspección y acciones sobre contenedores, imágenes y proyectos de Compose. Si Docker Desktop está apagado, puede arrancarlo por ti.
+- **Markdown → HTML**: muestra un documento en el navegador y lo actualiza mientras lo editas, o lo exporta como un solo archivo `.html` listo para enviar.
+
+Funciona en Linux (con Docker Desktop o con el motor nativo) y en Windows (con Docker Desktop o con otro motor accesible, por ejemplo uno en WSL2). La utilidad de Markdown no necesita Docker.
+
+Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las utilidades. Docker y Markdown → HTML ya están disponibles; Generador de tests, Monitor de rendimiento y Analizador de logs aparecen como «próximamente».
 
 ## Contenido
 
@@ -12,6 +17,7 @@ Al ejecutar `devutils` sin argumentos en una terminal se abre un menú con las u
 - [Comandos](#comandos): uso de cada comando, con ejemplos
 - [Atajos: `dvu`](#atajos-dvu): la forma corta de cada comando
 - [El panel interactivo](#el-panel-interactivo)
+- [La pantalla de Markdown](#la-pantalla-de-markdown): sus teclas, qué se convierte y qué no
 - [Docker Desktop y motor nativo](#docker-desktop-y-motor-nativo)
 - [Configuración](#configuración)
 - [Códigos de salida](#códigos-de-salida)
@@ -78,7 +84,8 @@ Con `<tab>` se completan los comandos, las opciones y también los nombres reale
 | `dvu drun`, `dimg rm` | Las imágenes locales |
 | `dvu dcomp up`, `down`, `logs`… | Los proyectos de Compose conocidos |
 | `dvu dup` | Los proyectos conocidos y, si ninguno coincide, carpetas |
-| `dvu dcomp add` | Carpetas |
+| `dvu dcomp add`, `dvu md` | Carpetas |
+| `dvu mhtml`, `mview` | Carpetas y archivos `.md` o `.markdown` |
 
 Los comandos completos (`devutils docker logs`…) completan lo mismo. Pulsar `<tab>` nunca arranca el motor: si está apagado no sugiere contenedores ni imágenes, solo los proyectos registrados.
 
@@ -92,6 +99,9 @@ devutils docker logs api -f       # sigue los logs del contenedor «api»
 devutils docker compose ls        # proyectos de Compose conocidos
 devutils docker clean --dry-run   # qué se borraría, sin borrar nada
 devutils docker engine status     # ¿está corriendo el motor?
+devutils markdown                 # buscar documentos, verlos y exportarlos
+devutils markdown html informe.md # crea informe.html, listo para enviar
+devutils markdown view informe.md # lo muestra en el navegador mientras lo editas
 ```
 
 Cualquier comando acepta `--help` (o `-h`) y muestra su uso y sus opciones: `devutils docker logs --help`.
@@ -129,7 +139,7 @@ Valen en todos los comandos:
 
 ### Confirmaciones
 
-Las acciones destructivas (`rm`, `images rm`, `clean`, `compose down`) muestran antes qué van a borrar y piden confirmación; se responde con `s`/`y` (sí) o `n` (no), o eligiendo el botón con las flechas. Sin terminal (en un script o en una tubería) y sin `--yes` fallan con código 2 indicando que añadas `--yes`.
+Las acciones destructivas (`rm`, `images rm`, `clean`, `compose down`) muestran antes qué van a borrar y piden confirmación; se responde con `s`/`y` (sí) o `n` (no), o eligiendo el botón con las flechas. Sin terminal (en un script o en una tubería) y sin `--yes` fallan con código 2 indicando que añadas `--yes`. Lo mismo hace `markdown html` antes de reemplazar un archivo que no creó devutils.
 
 ### Salida, colores y motor apagado
 
@@ -139,7 +149,7 @@ Si el motor de Docker no responde, los comandos que lo necesitan intentan arranc
 
 ## Comandos
 
-Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#atajos-dvu).
+Los comandos de Docker cuelgan de `devutils docker` y los de Markdown, de `devutils markdown`. Todos tienen un [atajo](#atajos-dvu).
 
 | Comando | Para qué sirve |
 | --- | --- |
@@ -168,6 +178,9 @@ Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#a
 | [`devutils docker engine status`](#devutils-docker-engine-status) | Estado del motor |
 | [`devutils docker engine start`](#devutils-docker-engine-start) | Arranca el motor |
 | [`devutils docker engine stop`](#devutils-docker-engine-stop) | Detiene Docker Desktop |
+| [`devutils markdown`](#devutils-markdown) | Pantalla para buscar, ver y exportar documentos |
+| [`devutils markdown html`](#devutils-markdown-html) | Exporta documentos como páginas HTML |
+| [`devutils markdown view`](#devutils-markdown-view) | Muestra un documento en el navegador y lo actualiza al guardar |
 
 ### `devutils`
 
@@ -511,9 +524,63 @@ Detiene Docker Desktop (`docker desktop stop`). Con el motor nativo de Linux ind
 devutils docker engine stop
 ```
 
+### `devutils markdown`
+
+Abre [la pantalla de Markdown](#la-pantalla-de-markdown), para buscar un documento en una carpeta, verlo y exportarlo. `md` es otro nombre de `markdown`. Sin carpeta busca en la actual; si es tu carpeta personal, en la última que usaste. Sin terminal muestra la ayuda.
+
+```sh
+devutils markdown
+devutils markdown ~/personal/andERP
+```
+
+### `devutils markdown html`
+
+Exporta cada documento como una sola página HTML, con las imágenes, los estilos y los diagramas dentro: se abre con doble clic y sin internet. Queda junto al documento, con el mismo nombre. Si allí hay una página creada antes por devutils, la reemplaza; si es otro archivo, pregunta. Sin archivo, en una terminal, abre un buscador para elegirlo.
+
+| Opción | Efecto |
+| --- | --- |
+| `-o`, `--output <ruta>` | Otro archivo o carpeta de destino, con un solo documento; `-` escribe la página en stdout |
+| `--open` | Abre la página en el navegador |
+| `--entrega` | Añade un encabezado con título, autor y fecha |
+| `--author`, `--date` | Cambian el autor y la fecha del encabezado; ya implican `--entrega` |
+| `--title` | Cambia el título |
+| `--root <carpeta>` | Carpeta de la que no salen las imágenes; ver más abajo |
+
+```sh
+devutils markdown html informe.md
+devutils markdown html docs/*.md --json
+devutils markdown html taller.md --entrega --author "Ana Ruiz" --open
+```
+
+- **Título**: el de `--title`, el de `title` (o `titulo`) al comienzo del documento, su primer `#` o el nombre del archivo, en ese orden.
+- **Autor**: el de `--author`, el de `author` (o `autor`) al comienzo del documento o [`markdown.author`](#configuración) de la configuración. Si no hay ninguno, se exporta igual y avisa.
+- **Fecha**: la de `--date`, la de `date` (o `fecha`) o la de hoy.
+
+Lo que no se puede convertir (una imagen que falta, un enlace a un archivo que solo está en tu equipo…) se avisa por stderr, con su línea. Con varios documentos, primero pregunta todo lo que tenga que preguntar y después exporta; si uno falla, sigue con los demás y termina con código 1.
+
+Con `--json` devuelve una lista con un elemento por documento: `input`, `output`, `bytes`, `warnings` (lista de `type`, `message` y `line`, que es `0` si no se conoce) y `error` (vacío si salió bien).
+
+Por seguridad, solo se incluyen imágenes que estén dentro de la carpeta raíz del documento, para que un `.md` ajeno no pueda llevarse otros archivos. La raíz es la carpeta superior más cercana que tenga `.git` u `.obsidian` o, si no hay, la del documento; `--root` la cambia.
+
+### `devutils markdown view`
+
+Muestra el documento en el navegador, igual que quedaría exportado, y lo actualiza cada vez que lo guardas, sin perder el punto de lectura. Los enlaces a otros `.md` de la misma raíz también se abren. Los avisos aparecen en una esquina de la página. Ocupa la terminal hasta que pulses `ctrl+c`. Sin archivo, en una terminal, abre un buscador para elegirlo.
+
+Admite `--entrega`, `--author`, `--date`, `--title` y `--root`, como `html`, y además:
+
+| Opción | Efecto |
+| --- | --- |
+| `--no-open` | No abre el navegador, solo muestra la dirección |
+
+```sh
+devutils markdown view README.md
+```
+
+La página solo se puede abrir desde este equipo y con la dirección que muestra, que lleva una clave distinta cada vez.
+
 ## Atajos: `dvu`
 
-`dvu` es el mismo programa que `devutils` con un nombre más corto, y cada comando de Docker tiene un atajo de una sola palabra que empieza por `d`. El prefijo indica la utilidad, para que las futuras no choquen entre sí. El nombre no es `du` porque ese comando ya existe en Linux (mide el uso de disco).
+`dvu` es el mismo programa que `devutils` con un nombre más corto, y cada comando tiene un atajo de una sola palabra. La primera letra indica la utilidad, para que no choquen entre sí: `d` es Docker y `m`, Markdown. El nombre no es `du` porque ese comando ya existe en Linux (mide el uso de disco).
 
 | Atajo | Comando completo |
 | --- | --- |
@@ -532,6 +599,8 @@ devutils docker engine stop
 | `dvu dclean` | `devutils docker clean` |
 | `dvu dstatus` | `devutils docker engine status` |
 | `dvu deng` | `devutils docker engine` (`deng start`, `deng stop`) |
+| `dvu mhtml` | `devutils markdown html` |
+| `dvu mview` | `devutils markdown view` |
 
 Un atajo acepta las mismas opciones y argumentos que su comando completo y pide las mismas confirmaciones. Los dos nombres valen para todo: `devutils dps` y `dvu docker ps` también funcionan, y `dvu` solo abre el menú.
 
@@ -542,13 +611,15 @@ dvu dstop                # elige qué contenedor detener, o todos
 dvu dup                  # levanta el proyecto de la carpeta actual
 dvu dclean --dry-run
 dvu dstatus              # ¿está corriendo el motor?
+dvu mhtml informe.md     # crea informe.html
+dvu mview                # elige un documento y lo muestra
 ```
 
 `dstat` es el consumo de los contenedores (`docker stats`); el estado del motor es `dstatus` (también vale `deng status`).
 
 ## El panel interactivo
 
-Se abre con `devutils docker`. Tiene tres pestañas:
+Es el panel de Docker y se abre con `devutils docker`. Tiene tres pestañas:
 
 - **Contenedores**: agrupados por proyecto de Compose, con la CPU de cada uno en vivo. Al seleccionar un contenedor se ven sus gráficas a la derecha; al seleccionar un proyecto, su carpeta y su estado.
 - **Imágenes**: tamaño, si están en uso, descarga y eliminación.
@@ -583,6 +654,37 @@ La barra inferior muestra siempre las teclas útiles para lo seleccionado; `?` a
 Dentro de la vista de logs: `↑`/`↓` y `pgup`/`pgdn` desplazan, `space` pausa y reanuda, `/` filtra, `G` va al final y `esc` o `q` vuelven. Dentro de la inspección: `↑`/`↓` eligen una variable de entorno, `v` muestra u oculta su valor y `esc` vuelve.
 
 Si una acción de Compose falla, la última línea de error de Compose aparece en la barra de estado.
+
+## La pantalla de Markdown
+
+Se abre con `devutils markdown`. Lista los `.md` y `.markdown` de una carpeta y sus subcarpetas, los más recientes primero, y se escribe directamente para filtrar: varias palabras en cualquier orden, sin importar mayúsculas ni tildes (`sdd arq` encuentra `docs/sdd/02-arquitectura.md`). Se salta las carpetas ocultas y las que suelen tener archivos ajenos (`node_modules`, `vendor`, `dist`, `build`, `target` y `__pycache__`).
+
+| Tecla | Acción |
+| --- | --- |
+| `↑`/`↓`, `pgup`/`pgdn` | Moverse por la lista (también con la rueda y con un clic) |
+| `enter` | Ver el documento en el navegador; se pueden abrir varios |
+| `ctrl+e` | Exportar junto al documento |
+| `ctrl+d` | Exportar como entrega, con título, autor y fecha |
+| `ctrl+o` | Elegir otra carpeta |
+| `esc` | Borrar el filtro; sin filtro, volver al menú o salir |
+| `ctrl+c` | Salir |
+
+Al salir se cierran las vistas: las páginas abiertas avisan de que ya no se actualizan. En la lista de carpetas salen primero las recientes, donde `enter` busca directamente; en las demás, `enter` entra, `ctrl+s` busca en la carpeta que se está mostrando y `esc` vuelve sin cambiar nada. Se recuerdan las diez últimas en `os.UserCacheDir()/devutils/markdown.json`.
+
+### Qué se convierte
+
+- Todo el Markdown de GitHub: tablas, tareas, tachado, notas al pie y enlaces automáticos, además del código con colores.
+- Diagramas Mermaid, que añaden unos 3,5 MB a la página. Los dibuja el navegador, así que `html` no puede saber si uno tiene errores: conviene revisarlos antes con `view`, donde se avisa y se ve su código.
+- Avisos (`> [!NOTE]` y los de Obsidian, también plegables), `==resaltado==` y enlaces `[[nota]]` e imágenes `![[imagen.png]]` de Obsidian.
+- El HTML que haya en el documento se conserva, pero sin scripts, vídeos, audios ni páginas incrustadas.
+
+Y lo que conviene saber:
+
+- Los comentarios (`<!-- … -->` y `%%…%%`) **no** llegan a la página, porque suelen ser notas internas.
+- Las fórmulas (`$…$` y `$$…$$`) se ven como están escritas; de los bloques `$$` se avisa.
+- `![[nota]]` no incluye el contenido de la otra nota: queda su nombre y un aviso.
+- Al exportar, los enlaces a archivos locales quedan como texto, porque quien reciba la página no los tiene.
+- Las imágenes de internet no se descargan: sin conexión no se verán.
 
 ## Docker Desktop y motor nativo
 
@@ -672,6 +774,10 @@ theme = "default"
 # Shell para «shell» y la tecla s; vacío = bash si existe, si no sh.
 shell = ""
 
+[markdown]
+# Autor de las entregas cuando el documento no lo dice.
+author = ""
+
 [compose.projects]
 # Proyectos que devutils conoce aunque no tengan contenedores, además de los
 # registrados con «compose add». Clave = nombre del proyecto en Compose.
@@ -688,6 +794,7 @@ Las variables de entorno tienen prioridad sobre el archivo, y las opciones de la
 | `DEVUTILS_UI_REFRESH_INTERVAL` | `ui.refresh_interval` (por ejemplo `500ms`, `2s`) |
 | `DEVUTILS_UI_THEME` | `ui.theme` |
 | `DEVUTILS_UI_SHELL` | `ui.shell` |
+| `DEVUTILS_MARKDOWN_AUTHOR` | `markdown.author` |
 
 Los proyectos añadidos con `compose add` se guardan aparte, en `os.UserCacheDir()/devutils/projects.json` (en Linux, `~/.cache/devutils/projects.json`).
 
@@ -698,7 +805,7 @@ Los proyectos añadidos con `compose add` se guardan aparte, en `os.UserCacheDir
 | `0` | Todo bien |
 | `1` | Error general (por ejemplo, el motor no responde o una acción falló) |
 | `2` | Error de uso: opciones inválidas, contenedor inexistente o ambiguo, falta `--yes` sin terminal |
-| `130` | Interrumpido con Ctrl+C |
+| `130` | Interrumpido con Ctrl+C (en `markdown view` es la forma normal de terminar: código `0`) |
 
 ## Desarrollo
 
@@ -725,6 +832,9 @@ Organización del código:
 | `internal/tui` | Tema, menú y componentes reutilizables de la interfaz de terminal |
 | `internal/tui/braille` | Lienzo de puntos braille que comparten el menú y las gráficas |
 | `internal/tui/dockerui` | El panel de Docker |
+| `internal/tui/markdownui` | La pantalla de Markdown |
+| `internal/markdown` | Conversión de Markdown a HTML, página, exportación y búsqueda de documentos |
+| `internal/markdown/preview` | Servidor local de la vista en el navegador |
 | `internal/config` | Lectura de `config.toml` y de las variables `DEVUTILS_*` |
 | `internal/output` | Impresión de tablas, JSON y formatos (tamaños, porcentajes) |
 | `internal/exitcode` | Códigos de salida |
