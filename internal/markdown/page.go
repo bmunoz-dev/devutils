@@ -69,12 +69,12 @@ var pageTemplate = template.Must(template.New("page.html").ParseFS(assets, "asse
 func RenderPage(d Document, o PageOptions) ([]byte, error) {
 	title := cmp.Or(o.Title, d.Meta.Title)
 	data := struct {
-		Lang, Title, Generator, CSP, Author, Date string
-		Delivery                                  bool
-		CSS                                       template.CSS
-		Body                                      template.HTML
-		Contents                                  []Heading
-		Scripts                                   []template.JS
+		Lang, Title, TitleID, Generator, CSP, Author, Date string
+		Delivery                                           bool
+		CSS                                                template.CSS
+		Body                                               template.HTML
+		Contents                                           []Heading
+		Scripts                                            []template.JS
 	}{
 		Lang: cmp.Or(d.Meta.Lang, "es"), Title: title, Generator: generator,
 		Delivery: o.Delivery, Author: o.author(d.Meta), Date: o.date(d.Meta),
@@ -82,7 +82,8 @@ func RenderPage(d Document, o PageOptions) ([]byte, error) {
 	}
 	body := d.Body
 	if o.Delivery && title == d.h1Text {
-		body = strings.Replace(body, d.h1HTML, "", 1) // the header has it
+		body = strings.Replace(body, d.h1HTML, "", 1)
+		data.TitleID = d.h1ID // links to that heading go to the header now
 	}
 	data.Body = template.HTML(body)
 	if len(d.Headings) >= tocFrom {

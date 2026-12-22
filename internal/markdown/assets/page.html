@@ -23,7 +23,7 @@
 <main>
 {{- if .Delivery}}
 <header class="delivery">
-<h1>{{.Title}}</h1>
+<h1{{if .TitleID}} id="{{.TitleID}}"{{end}}>{{.Title}}</h1>
 <p>{{if .Author}}<span class="author">{{.Author}}</span> · {{end}}<span class="date">{{.Date}}</span></p>
 </header>
 {{- end}}

@@ -41,9 +41,9 @@ type Document struct {
 	Warnings []Warning
 	Diagrams int
 
-	// The first h1, as text and as it is in Body, so that RenderPage can
-	// take it out when the delivery header already shows the same title.
-	h1Text, h1HTML string
+	// The first h1: its text, its ID and how it is in Body, so RenderPage
+	// can take it out when the delivery header already shows the same title.
+	h1Text, h1ID, h1HTML string
 }
 
 // Ref is what a resolver answers about an image or a link. An empty URL drops
@@ -126,7 +126,7 @@ func (d *Document) addHeadings(root ast.Node, src []byte) {
 	}
 }
 
-// renderTitle fills h1Text and h1HTML from the first h1, if there is one.
+// renderTitle fills h1Text, h1ID and h1HTML from the first h1, if there is one.
 func (d *Document) renderTitle(r renderer.Renderer, root ast.Node, src []byte) error {
 	for h := range nodes[*ast.Heading](root) {
 		if h.Level != 1 {
@@ -136,7 +136,8 @@ func (d *Document) renderTitle(r renderer.Renderer, root ast.Node, src []byte) e
 		if err := r.Render(&buf, src, h); err != nil {
 			return err
 		}
-		d.h1Text, d.h1HTML = plainText(h, src), buf.String()
+		id, _ := h.AttributeString("id") // set by addHeadings
+		d.h1Text, d.h1ID, d.h1HTML = plainText(h, src), string(id.([]byte)), buf.String()
 		return nil
 	}
 	return nil

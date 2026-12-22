@@ -135,3 +135,11 @@ func TestRenderPage_CSP(t *testing.T) {
 		}
 	}
 }
+
+// Links to the first heading must keep working when the header replaces it.
+func TestRenderPage_DeliveryKeepsTheAnchor(t *testing.T) {
+	out := page(t, "# Mi informe\n\n[Arriba](#mi-informe)\n", PageOptions{Delivery: true})
+	if n := strings.Count(out, `id="mi-informe"`); n != 1 {
+		t.Errorf("%d elements with the ID of the heading, want 1", n)
+	}
+}
