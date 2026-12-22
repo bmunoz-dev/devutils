@@ -171,7 +171,11 @@ Todos los comandos de Docker cuelgan de `devutils docker` y tienen un [atajo](#a
 
 ### `devutils`
 
-Abre el menú de utilidades. Se mueve con `↑`/`↓` (o `k`/`j`), `enter` elige y `q`, `esc` o `ctrl+c` salen. Las utilidades marcadas «(próximamente)» se ven pero aún no se pueden abrir. Sin terminal (por ejemplo, en un script) imprime la ayuda en lugar del menú.
+Abre el menú de utilidades: una telaraña donde cada utilidad es un nudo y la araña camina hasta la que elijas. Se mueve con `↑`/`↓` (o `k`/`j`), los números van directo a una utilidad, `enter` la abre y `q`, `esc` o `ctrl+c` salen. Con el ratón, un clic selecciona y otro clic abre. Las utilidades que dicen «Próximamente» se ven pero aún no se pueden abrir.
+
+El dibujo se adapta a la terminal: la telaraña necesita 78×23, por debajo de eso el menú pasa a una lista con la araña al lado y, con menos de 58×20 o en la consola de texto de Linux (`TERM=linux`), a una lista sin dibujos.
+
+Sin terminal (por ejemplo, en un script) imprime la ayuda en lugar del menú.
 
 ```sh
 devutils
