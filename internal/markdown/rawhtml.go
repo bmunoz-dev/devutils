@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
 )
@@ -59,7 +60,9 @@ type htmlCleaner struct {
 	d      *Document
 	o      Options
 	pieces []*htmlPiece
-	svg    int // how many <svg> are open, while writing
+
+	// How many are open, while writing.
+	svg, picture, media int
 }
 
 // htmlPiece is one node with HTML: a whole block, or a single tag in the
@@ -113,7 +116,7 @@ func (d *Document) convertRawHTML(root ast.Node, src []byte, o Options) {
 				p.raw += string(n.ClosureLine.Value(src))
 			}
 			line := lineOf(n, src)
-			if open := c.read(p, line); open != "" && !hideComment(n, src) {
+			if open := c.read(p, line); open != "" && !d.hideComment(n, src) {
 				// It never ends. Showing it is better than losing the rest
 				// of the document.
 				p.parts = append(p.parts, &htmlPart{text: "<pre>" + escape(open) + "</pre>\n"})
@@ -156,18 +159,30 @@ const (
 // hideComment removes what follows n up to the end of the comment that n
 // leaves open. An empty line ends an HTML block, so the rest of the comment
 // was read as Markdown and would be shown. It returns false, and removes
-// nothing, if the comment never ends.
-func hideComment(n ast.Node, src []byte) bool {
+// nothing, if the comment never ends or does so in another place, such as a
+// footnote: looking for a later end would hide what is in between.
+func (d *Document) hideComment(n ast.Node, src []byte) bool {
+	_, start := extent(n)
+	i := bytes.Index(src[start:], []byte(commentEnd))
+	if i < 0 {
+		return false
+	}
+	end := start + i
 	var hidden []ast.Node
 	for s := n.NextSibling(); s != nil; s = s.NextSibling() {
+		if s.Kind() == extast.KindFootnoteList {
+			return false // goldmark puts it at the end, wherever it was
+		}
 		hidden = append(hidden, s)
 		from, to := extent(s)
-		_, rest, found := bytes.Cut(src[from:to], []byte(commentEnd))
-		if !found {
+		switch {
+		case from > end:
+			return false
+		case end >= to: // or it has no text, and to is 0
 			continue
 		}
 		parent := n.Parent()
-		if rest = bytes.TrimSpace(rest); len(rest) > 0 {
+		if rest := bytes.TrimSpace(src[end+len(commentEnd) : max(to, end+len(commentEnd))]); len(rest) > 0 {
 			// Shown as plain text: it is no longer known what it was.
 			p := ast.NewParagraph()
 			p.AppendChild(p, textNode(string(rest)))
@@ -175,6 +190,12 @@ func hideComment(n ast.Node, src []byte) bool {
 		}
 		for _, h := range hidden {
 			parent.RemoveChild(parent, h)
+		}
+		// The footnotes written inside the comment are still in the page.
+		for f := range nodes[*extast.Footnote](n.OwnerDocument()) {
+			if from, _ := extent(f); from > start && from < end {
+				d.warnComment(lineAt(src, from))
+			}
 		}
 		return true
 	}
@@ -281,6 +302,7 @@ func (c *htmlCleaner) read(p *htmlPiece, line int) (open string) {
 // open what a real </details> closes later. At the start of a paragraph it
 // may open something longer, and at the end it may close it.
 func (c *htmlCleaner) pair(src []byte) {
+	c.pairTitles()
 	type opening struct {
 		part  *htmlPart
 		block ast.Node
@@ -290,14 +312,12 @@ func (c *htmlCleaner) pair(src []byte) {
 	for _, p := range c.pieces {
 		block, first, last := p.node, true, true
 		if p.inline {
-			for block.Type() != ast.TypeBlock {
-				block = block.Parent()
-			}
+			block = blockOf(p.node)
 			first = p.node.Parent() == block && onlyHTML(p.node, ast.Node.PreviousSibling, src)
 			last = p.node.Parent() == block && onlyHTML(p.node, ast.Node.NextSibling, src)
 		}
 		for _, part := range p.parts {
-			if part.gone {
+			if part.gone || part.tag == "title" { // see pairTitles
 				continue
 			}
 			switch part.kind {
@@ -315,6 +335,57 @@ func (c *htmlCleaner) pair(src []byte) {
 			}
 		}
 	}
+}
+
+// pairTitles joins every <title> of a drawing with its end, which has to be in
+// the same block, and turns the tags between them into text. Depending on
+// what is around, a browser reads that as HTML or as text up to the first
+// "</title>", even inside an attribute: a tag could then hide another.
+func (c *htmlCleaner) pairTitles() {
+	type place struct {
+		part  *htmlPart
+		block ast.Node
+	}
+	var all []place
+	for _, p := range c.pieces {
+		block := blockOf(p.node)
+		for _, part := range p.parts {
+			all = append(all, place{part, block})
+		}
+	}
+	svg := 0
+	for i := 0; i < len(all); i++ {
+		part := all[i].part
+		switch {
+		case part.tag == "svg" && part.kind == html.StartTagToken:
+			svg++
+		case part.tag == "svg" && part.kind == html.EndTagToken:
+			svg = max(svg-1, 0)
+		case part.tag == "title" && part.kind == html.StartTagToken && svg > 0:
+			end := i + 1
+			for end < len(all) && all[end].block == all[i].block && (all[end].part.tag != "title" || all[end].part.kind != html.EndTagToken) {
+				end++
+			}
+			if end == len(all) || all[end].block != all[i].block {
+				continue
+			}
+			part.paired, all[end].part.paired = true, true
+			for _, inside := range all[i+1 : end] {
+				if p := inside.part; p.tag != "" && !p.gone {
+					*p = htmlPart{text: escape(p.raw)}
+				}
+			}
+			i = end
+		}
+	}
+}
+
+// blockOf returns the block that n is in, or n if it is one.
+func blockOf(n ast.Node) ast.Node {
+	for n.Type() != ast.TypeBlock {
+		n = n.Parent()
+	}
+	return n
 }
 
 // onlyHTML tells whether there is nothing but tags and spaces from n to one
@@ -339,11 +410,18 @@ func (c *htmlCleaner) write(p *htmlPiece) string {
 		switch {
 		case tag == "":
 			b.WriteString(part.text)
+		case mediaElements[tag] && !part.gone && !part.paired && (!start || len(part.tok.Attr) == 0):
+			b.WriteString(escape(part.raw)) // the name of the tag
 		case mediaElements[tag]:
 			if start {
 				c.d.warn("html_dropped", part.line, "se quitó un <%s>: la página no puede mostrarlo", tag)
 			}
-		case tag == "source": // the <img> that goes with it is enough
+			if part.paired && start {
+				c.media++
+			} else if part.paired {
+				c.media--
+			}
+		case tag == "source" && (c.picture > 0 || c.media > 0): // the <img> that goes with it is enough
 		case c.svg > 0 && !c.admits(part):
 			// As text it would not be seen either.
 			if start && tag != "script" && tag != "metadata" && !strings.Contains(tag, ":") {
@@ -353,8 +431,11 @@ func (c *htmlCleaner) write(p *htmlPiece) string {
 		case !c.admits(part):
 			b.WriteString(escape(part.raw))
 		case !start:
-			if tag == "svg" {
+			switch tag {
+			case "svg":
 				c.svg--
+			case "picture":
+				c.picture--
 			}
 			b.WriteString(part.raw)
 		default:
@@ -364,6 +445,8 @@ func (c *htmlCleaner) write(p *htmlPiece) string {
 				b.WriteString("</" + tag + ">") // for a browser, <a name="x"/> stays open
 			case part.kind == html.StartTagToken && tag == "svg":
 				c.svg++
+			case part.kind == html.StartTagToken && tag == "picture":
+				c.picture++
 			}
 		}
 	}
@@ -454,7 +537,7 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, drawing bool, 
 			changed = true
 			continue
 		}
-		if (drawing || a.Key == "style") && a.Key != "href" && remoteStyle(a.Val) || svgTags[tok.Data] && outsideRef(a) {
+		if (drawing || a.Key == "style") && a.Key != "href" && a.Key != "xlink:href" && remoteStyle(a.Val) || svgTags[tok.Data] && outsideRef(a) {
 			changed = true
 			d.warn("html_dropped", line, "se quitó «%s» de un <%s>: carga algo de fuera de la página", a.Key, tok.Data)
 			continue
@@ -465,7 +548,7 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, drawing bool, 
 			if a.Val = d.image(cleanAddress(old), line, o); a.Val == "" {
 				missing = old
 			}
-		case tok.Data == "a" && a.Key == "href":
+		case tok.Data == "a" && (a.Key == "href" || a.Key == "xlink:href"):
 			a.Val = d.link(cleanAddress(old), line, o)
 		case tok.Data == "img" && a.Key == "alt":
 			alt = a.Val

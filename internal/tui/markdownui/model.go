@@ -357,8 +357,8 @@ func viewNote(msg viewedMsg) note {
 	return n
 }
 
-// maxNoteWarnings is how many warnings are shown here; the page shown by
-// View has them all.
+// maxNoteWarnings is how many warnings are shown here. The page shown by View
+// does not have the others: some only concern who receives an exported one.
 const maxNoteWarnings = 4
 
 func exportNote(msg exportedMsg, output string) note {
@@ -371,7 +371,7 @@ func exportNote(msg exportedMsg, output string) note {
 	}
 	for i, w := range msg.result.Warnings {
 		if i == maxNoteWarnings {
-			n.lines = append(n.lines, fmt.Sprintf("… y %d avisos más: con enter se ven todos en la página.", len(msg.result.Warnings)-i))
+			n.lines = append(n.lines, fmt.Sprintf("… y %d avisos más: «devutils markdown html --json» los da todos.", len(msg.result.Warnings)-i))
 			break
 		}
 		text := "Aviso: " + w.Message

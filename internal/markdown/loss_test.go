@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,32 @@ func TestNothingIsLostInSilence(t *testing.T) {
 			[]string{"<title>T</title>", `<use href="#k"/>`, `<use xlink:href="#k"/>`, `<feGaussianBlur stdDeviation="2"/>`, `style="fill:url(#k)"`}, []string{"&lt;"}, ""},
 		"what an svg loses": {"<svg>\n<style>g{fill:red}</style><image href=\"x.png\"/><use href=\"https://e.com/x#k\"/><animate/><metadata><rdf:RDF/></metadata>\n<g/></svg>\n",
 			[]string{"<g/></svg>"}, []string{"&lt;", "e.com", "x.png"}, "html_dropped html_dropped html_dropped html_dropped"},
+
+		"tag hidden in a title": {"<svg><desc><title><b title=\"</title><meta http-equiv=refresh content='0;url=https://e.com'>\">x</b></svg> y</title></desc></svg> FIN\n",
+			[]string{"<title>&lt;b title=&quot;", "x&lt;/b&gt;&lt;/svg&gt; y</title></desc></svg> FIN"}, []string{"<meta", "<b"}, ""},
+		"title in another block": {"<svg>\n<title>uno\n\ndos</title>\n</svg>\n", []string{"dos"}, []string{"<title>"}, "html_dropped"},
+
+		"comment that ends in a footnote": {"Uno[^a]\n\n<div>\n<!-- nota\n\n[^a]: secreto\n--></div>\n\nVISIBLE\n\n## T\n\nmas\n",
+			[]string{"VISIBLE", "T</h2>", "<p>mas</p>"}, nil, "comment_visible"},
+		"arrow in a footnote": {"Uno[^1]\n\n<div>\n<!-- nota\n\nVISIBLE\n\n[^1]: Flujo A --> B\n", []string{"VISIBLE", "Flujo A"}, nil, "comment_visible"},
+		"arrow after a footnote": {"Uno[^1]\n\n<div>\n<!-- nota\n\n[^1]: Flujo A --> B\n\nVISIBLE\n\nC --> D\n",
+			[]string{"VISIBLE", "Flujo A", "C --&gt; D"}, nil, "comment_visible"},
+		"footnote in a comment": {"Uno[^1]\n\n<div>\n<!-- nota\n\n[^1]: dos\n\nSECRETO -->\n\nVISIBLE\n", []string{"VISIBLE", "dos"}, []string{"SECRETO"}, "comment_visible"},
+
+		"spaced percentages":           {"El 20 %% de los casos y el 30\u00a0%% de otros\n", []string{"El 20 %% de los casos y el 30\u00a0%% de otros"}, nil, "comment_visible"},
+		"spaced percentages in html":   {"<div>\nEl 20 %% de los casos y el 30 %% de otros\n</div>\n", []string{"El 20 %% de los casos y el 30 %% de otros"}, nil, "comment_visible"},
+		"one spaced percentage":        {"El 20 %% de los casos\n", []string{"El 20 %% de los casos"}, nil, ""},
+		"comment after a number":       {"A las 10 %%SECRETO%% y a las 11 %%[[SECRETO]]%% fin\n", []string{"A las 10  y a las 11 "}, []string{"SECRETO"}, ""},
+		"percentage in a long comment": {"%%\nSECRETO\nsube 10 %% cada mes\n\nSECRETO\n%%\n\nfin\n", []string{"<p>fin</p>"}, []string{"SECRETO", "cada mes"}, ""},
+
+		"comment marks in inline code": {"Usa <code>%% nodo %%</code> en Mermaid y %%SECRETO%% <samp>%%x</samp>\n",
+			[]string{"<code>%% nodo %%</code>", "<samp>%%x</samp>"}, []string{"SECRETO"}, ""},
+		"code as a word": {"El <code> y %%SECRETO%% fin\n", []string{"&lt;code&gt; y", "fin"}, []string{"SECRETO"}, ""},
+
+		"media as words": {"La etiqueta <source> va en un <video>. Cierra con </audio> al final.\n",
+			[]string{"La etiqueta &lt;source&gt; va en un &lt;video&gt;. Cierra con &lt;/audio&gt; al final."}, nil, ""},
+		"sources": {"<picture><source srcset=\"a.webp\"><img src=\"a.png\"></picture> y <video controls><source src=\"a.mp4\"></video> fin\n",
+			[]string{"<picture><img src=\"a.png\"></picture> y  fin"}, []string{"source"}, "html_dropped"},
 
 		"repeated footnote":        {"Uno[^a] dos[^b]\n\n[^a]: Sí\n[^a]: PERDIDA\n[^b]:\n    Larga\n", []string{"Sí", "Larga"}, nil, "footnote_unused"},
 		"note after a formula":     {"$$x$$ %%SECRETO%%\n\n$$y$$ <!-- SECRETO -->\n", []string{"$$x$$", "$$y$$"}, []string{"SECRETO", "%%", "&lt;!--"}, "math math"},
@@ -195,4 +222,44 @@ func TestImageSize(t *testing.T) {
 	if css := asset("style.css"); strings.Contains(css, "img, svg { max-width: 100%; height: auto; }") || !strings.Contains(css, "img:not([height])") {
 		t.Error("the styles ignore the height of the images")
 	}
+}
+
+// The addresses of a document may have escapes of Markdown, and the files
+// have to be found all the same.
+func TestExport_EscapedAddresses(t *testing.T) {
+	dir := tree(t, map[string]string{
+		".git/": "", "foto_1.png": string(pngData), "a&b.png": string(pngData), "img/_x.png": string(pngData), "nota_1.md": "",
+		"a.md": "![a](foto\\_1.png) ![b](a&amp;b.png) ![c](img\\_x.png) ![d](https://e.com/a\\_b?x&amp;lt;) ![e](no\\_hay.png)\n\n[f](nota\\_1.md)\n\n" +
+			"<svg><a xlink:href=\"nota_1.md\"><text>t</text></a></svg>\n",
+	})
+	s := open(t, filepath.Join(dir, "a.md"), "")
+	var links []string
+	d, err := Convert([]byte(readTree(t, s)), Options{Name: "a.md", Image: s.embedImage, Link: func(ref string) Ref {
+		links = append(links, ref)
+		return Ref{URL: "L:" + ref}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(d.Body, "data:image/png"); n != 3 {
+		t.Errorf("%d images, want 3:\n%s", n, d.Body)
+	}
+	if !strings.Contains(d.Body, `src="https://e.com/a_b?x&amp;lt;"`) {
+		t.Errorf("the address of the web changed:\n%s", d.Body)
+	}
+	if got := warningTypes(d.Warnings); got != "image_remote image_missing" || !strings.Contains(d.Warnings[1].Message, "«no_hay.png»") {
+		t.Errorf("warnings: %+v", d.Warnings)
+	}
+	if strings.Join(links, " ") != "nota_1.md nota_1.md" || !strings.Contains(d.Body, `xlink:href="L:nota_1.md"`) {
+		t.Errorf("links: %v\n%s", links, d.Body)
+	}
+}
+
+func readTree(t *testing.T, s Source) string {
+	t.Helper()
+	data, err := s.ReadFile(s.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

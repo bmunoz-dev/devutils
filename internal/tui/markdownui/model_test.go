@@ -609,3 +609,15 @@ func TestView_ControlCharactersInTheFolder(t *testing.T) {
 		t.Errorf("title = %q", line)
 	}
 }
+
+// The page that enter shows does not have the warnings of an export, so the
+// screen must not send anybody there.
+func TestExport_WhereTheOtherWarningsAre(t *testing.T) {
+	f := &fake{files: map[string][]string{"/p": {"a.md"}}}
+	f.result = ExportResult{Output: "/p/a.html", Warnings: make([]markdown.Warning, maxNoteWarnings+2)}
+	m := open(t, f.deps("/p"))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	press(t, m, "ctrl+e")
+	has(t, m, "2 avisos más", "markdown html --json")
+	lacks(t, m, "se ven todos en la página")
+}

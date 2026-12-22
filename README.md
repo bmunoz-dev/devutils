@@ -676,11 +676,11 @@ Al salir se cierran las vistas: las páginas abiertas avisan de que ya no se act
 - El Markdown de GitHub: tablas, tareas, tachado, notas al pie y enlaces automáticos, además del código con colores. Los emojis escritos como `:smile:` se quedan así.
 - Diagramas Mermaid, que añaden unos 3,5 MB a la página. Los dibuja el navegador, así que `html` no puede saber si uno tiene errores: conviene revisarlos antes con `view`, donde se avisa y se ve su código.
 - Avisos (`> [!NOTE]` y los de Obsidian, también plegables), `==resaltado==` y enlaces `[[nota]]` e imágenes `![[imagen.png]]` de Obsidian. Se buscan por su nombre en toda la raíz, menos en las carpetas ocultas y en `node_modules`, `vendor`, `dist`, `build`, `target` y `__pycache__`: para esas, escribe la ruta (`![[build/imagen.png]]`).
-- El HTML habitual en un documento (`<details>`, `<kbd>`, `<img>`, `<svg>`…), sin scripts ni estilos; de los vídeos, audios y páginas incrustadas se avisa, y también de las partes de un `<svg>` que la página no admite, como `<image>` o las animaciones. Cualquier otra etiqueta, como `<archivo>` o `List<String>`, se ve tal como está escrita, igual que una que se abre y no se cierra.
+- El HTML habitual en un documento (`<details>`, `<kbd>`, `<img>`, `<svg>`…), sin scripts ni estilos; de los vídeos, audios y páginas incrustadas se avisa, y también de las partes de un `<svg>` que la página no admite, como `<image>` o las animaciones. Cualquier otra etiqueta, como `<archivo>` o `List<String>`, se ve tal como está escrita, igual que una que se abre y no se cierra, o que está dentro del `<title>` de un `<svg>`.
 
 Y lo que conviene saber:
 
-- Los comentarios (`<!-- … -->` y `%%…%%`) **no** llegan a la página, porque suelen ser notas internas. Si no está claro dónde empieza o termina uno (por ejemplo, un `<!--` en mitad de un párrafo que sigue tras una línea en blanco), se ve y hay un aviso: conviene leer los avisos antes de enviar la página.
+- Los comentarios (`<!-- … -->` y `%%…%%`) **no** llegan a la página, porque suelen ser notas internas. Si no está claro dónde empieza o termina uno (por ejemplo, un `<!--` en mitad de un párrafo que sigue tras una línea en blanco, o un `%%` tras un número, que puede ser un porcentaje), se ve y hay un aviso: conviene leer los avisos antes de enviar la página.
 - Lo que sobra en una fila con más celdas que el encabezado, o una nota al pie repetida o que el texto no menciona, no se ve (GitHub hace lo mismo), pero se avisa.
 - Las fórmulas entre `$$` se ven como están escritas y se avisa. Las de un solo `$` se leen como texto normal, porque suele ser dinero o una variable.
 - `![[nota]]` no incluye el contenido de la otra nota: queda su nombre y un aviso.

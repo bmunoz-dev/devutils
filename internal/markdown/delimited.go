@@ -108,7 +108,7 @@ func closingMark(src []byte, from int, mark string) int {
 			continue
 		}
 		after := text[i+len(mark):]
-		if mark == commentMark && i > 0 && text[i-1] >= '0' && text[i-1] <= '9' && len(after) > 0 {
+		if mark == commentMark && len(after) > 0 && beforeMark(string(text), i) != otherBefore {
 			continue
 		}
 		if bytes.Contains(after, []byte(mark)) || (i == 0 && len(after) > 0) {
@@ -189,8 +189,11 @@ func (commentParser) Parse(parent ast.Node, block text.Reader, pc parser.Context
 	if !bytes.HasPrefix(line, []byte(commentMark)) {
 		return nil
 	}
-	before := block.PrecendingCharacter()
+	source := string(block.Source())
 	startLine, start := block.Position()
+	if inCodeTag(parent, block) {
+		return nil
+	}
 	block.Advance(len(commentMark))
 	end := -1 // where the closing mark is
 	for end < 0 {
@@ -205,42 +208,124 @@ func (commentParser) Parse(parent ast.Node, block text.Reader, pc parser.Context
 			block.AdvanceLine()
 		}
 	}
-	// "100%% seguro y 200%% más" is not a comment, and after a letter it is
-	// not clear.
-	closed, letter, digit := end >= 0, unicode.IsLetter(before), unicode.IsDigit(before)
-	if closed && !letter && !digit {
+	verdict := judgeComment(source, segment.Start, end)
+	if verdict == isComment {
 		return &commentNode{}
 	}
 	block.SetPosition(startLine, start)
 
-	atStart := before == '\n' && !parent.HasChildren()
-	elsewhere := bytes.Contains(block.Source()[segment.Start+len(commentMark):], []byte(commentMark))
-	unclear := closed && (letter || digit && !percentages(string(block.Source()), segment.Start, end))
-	if unclear || !closed && !letter && !digit && (atStart || elsewhere) {
+	atStart := !parent.HasChildren() && block.PrecendingCharacter() == '\n'
+	elsewhere := strings.Contains(source[segment.Start+len(commentMark):], commentMark)
+	if verdict == isUnclear || verdict == isOpen && (atStart || elsewhere) {
 		seen, _ := pc.Get(visibleComments).([]int)
 		pc.Set(visibleComments, append(seen, segment.Start))
 	}
 	return nil
 }
 
-// percentages tells whether two marks, the first one after a digit, are only
-// signs, as in "de 100%% a 200%%", and not a comment that begins too close to
-// a number, as in "100%%preguntar a Ana%%".
-func percentages(text string, open, end int) bool {
+// inCodeTag tells whether the reader is inside a <code> of the paragraph that
+// is closed later on. Otherwise <code> is only the name of the tag.
+func inCodeTag(parent ast.Node, block text.Reader) bool {
+	for n := parent.LastChild(); n != nil; n = n.PreviousSibling() {
+		raw, ok := n.(*ast.RawHTML)
+		if !ok || raw.Segments.Len() == 0 {
+			continue
+		}
+		first := raw.Segments.At(0)
+		m := codeTag.FindSubmatch(first.Value(block.Source()))
+		if m == nil {
+			continue
+		}
+		if len(m[1]) > 0 {
+			return false
+		}
+		line, start := block.Position()
+		defer block.SetPosition(line, start)
+		for {
+			rest, _ := block.PeekLine()
+			if rest == nil {
+				return false
+			}
+			if bytes.Contains(bytes.ToLower(rest), append([]byte("</"), bytes.ToLower(m[2])...)) {
+				return true
+			}
+			block.AdvanceLine()
+		}
+	}
+	return false
+}
+
+// codeTag matches the tags of codeElements.
+var codeTag = regexp.MustCompile(`(?i)^<(/?)(code|pre|samp)\b`)
+
+// What is before a mark in its line.
+const (
+	otherBefore  = iota
+	letterBefore // right before
+	digitBefore  // right before
+	spacedDigit  // a number and a space, as percentages are written in Spanish
+)
+
+func beforeMark(text string, pos int) int {
+	last, _ := utf8.DecodeLastRuneInString(text[:pos])
+	switch {
+	case unicode.IsLetter(last):
+		return letterBefore
+	case unicode.IsDigit(last):
+		return digitBefore
+	}
+	last, _ = utf8.DecodeLastRuneInString(strings.TrimRight(text[:pos], " \t\u00a0\u202f"))
+	if unicode.IsDigit(last) {
+		return spacedDigit
+	}
+	return otherBefore
+}
+
+// The answers of judgeComment.
+const (
+	isText    = iota
+	isOpen    // it could be a comment, but it is not closed
+	isUnclear // it could be one, and it could be something else
+	isComment
+)
+
+// judgeComment tells what the mark at open is. end is where the next mark of
+// the paragraph is, or -1. Only what is clearly a comment is hidden: hiding
+// two percentages would take away the text between them.
+func judgeComment(text string, open, end int) int {
+	before := beforeMark(text, open)
+	switch {
+	case end < 0 && before == otherBefore:
+		return isOpen
+	case end < 0:
+		return isText
+	case before == otherBefore:
+		return isComment
+	case before == letterBefore:
+		return isUnclear
+	}
 	inside, after := text[open+len(commentMark):end], text[end+len(commentMark):]
 	first, _ := utf8.DecodeRuneInString(inside)
 	last, _ := utf8.DecodeLastRuneInString(inside)
+	if before == spacedDigit {
+		// "A las 10 %%llamar a Ana%%" is one; "el 20 %% de…" may not be.
+		if inside == "" || unicode.IsSpace(first) || unicode.IsDigit(last) && !unicode.IsLetter(first) {
+			return isUnclear
+		}
+		return isComment
+	}
+	next, _ := utf8.DecodeRuneInString(after)
 	switch {
 	case inside == "":
-		return true
-	case unicode.IsLetter(first):
-		return false
-	case unicode.IsDigit(last):
-		return true
+		return isText
+	case unicode.IsLetter(first): // "100%%preguntar a Ana%%"
+		return isUnclear
+	case unicode.IsDigit(last): // "de 100%% a 200%%"
+		return isText
+	case unicode.IsSpace(last) && after != "" && !unicode.IsSpace(next):
+		return isText // "100%% seguro %%nota%%": the second mark opens the comment
 	}
-	// "100%% seguro %%nota%%": the second mark opens the comment.
-	next, _ := utf8.DecodeRuneInString(after)
-	return unicode.IsSpace(last) && after != "" && !unicode.IsSpace(next)
+	return isUnclear
 }
 
 // cutComments removes the %%comments%% of a text inside HTML, with the same
@@ -262,15 +347,12 @@ func cutComments(text string) (out string, unclear int) {
 		if end >= 0 {
 			end += pos
 		}
-		before, _ := utf8.DecodeLastRuneInString(text[:open])
-		closed, letter, digit := end >= 0, unicode.IsLetter(before), unicode.IsDigit(before)
-		switch {
-		case closed && !letter && !digit:
+		switch verdict := judgeComment(text, open, end); {
+		case verdict == isComment:
 			b.WriteString(text[kept:open])
 			pos = end + len(commentMark)
 			kept = pos
-		case unclear >= 0:
-		case closed && (letter || !percentages(text, open, end)), !closed && !letter && !digit:
+		case unclear < 0 && verdict != isText:
 			unclear = open
 		}
 	}

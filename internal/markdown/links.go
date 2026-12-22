@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
 )
 
 // scheme matches the start of "https:" or "mailto:". One letter is not
@@ -54,16 +55,16 @@ func (d *Document) resolveRefs(root ast.Node, src []byte, o Options) {
 	for n := range nodes[ast.Node](root) {
 		switch n := n.(type) {
 		case *ast.Image:
-			ref := string(n.Destination)
-			if n.Destination = []byte(d.image(ref, lineOf(n, src), o)); len(n.Destination) == 0 {
+			raw := n.Destination
+			if n.Destination = resolveDestination(raw, lineOf(n, src), o, d.image); len(n.Destination) == 0 {
 				alt := plainText(n, src)
 				if alt == "" {
-					alt = ref // better than a silent hole in the text
+					alt = unescapeRef(raw) // better than a silent hole in the text
 				}
 				n.Parent().ReplaceChild(n.Parent(), n, textNode(alt))
 			}
 		case *ast.Link:
-			if n.Destination = []byte(d.link(string(n.Destination), lineOf(n, src), o)); len(n.Destination) == 0 {
+			if n.Destination = resolveDestination(n.Destination, lineOf(n, src), o, d.link); len(n.Destination) == 0 {
 				unwrap(n)
 			}
 		case *ast.AutoLink: // <https://…>
@@ -71,6 +72,42 @@ func (d *Document) resolveRefs(root ast.Node, src []byte, o Options) {
 				replaceWithText(n, string(n.Label(src)))
 			}
 		}
+	}
+}
+
+// unescapeRef returns the address that the author means with raw: goldmark
+// keeps "a\_b.png" and "a&amp;b.png" as they were written.
+func unescapeRef(raw []byte) string {
+	return string(util.UnescapePunctuations(util.ResolveEntityNames(util.ResolveNumericReferences(raw))))
+}
+
+// resolveDestination resolves the address of a Markdown image or link. In a
+// path of Windows the "\" is not an escape, so if nothing is found the
+// address is tried as it was written.
+func resolveDestination(raw []byte, line int, o Options, resolve func(string, int, Options) string) []byte {
+	ref := unescapeRef(raw)
+	if ref != string(raw) {
+		o.Image, o.Link = orLiteral(o.Image, string(raw)), orLiteral(o.Link, string(raw))
+	}
+	got := resolve(ref, line, o)
+	if got == ref {
+		return raw // goldmark will read the escapes itself
+	}
+	return []byte(got)
+}
+
+func orLiteral(resolve func(string) Ref, raw string) func(string) Ref {
+	if resolve == nil {
+		return nil
+	}
+	return func(ref string) Ref {
+		r := resolve(ref)
+		if r.URL == "" {
+			if literal := resolve(raw); literal.URL != "" {
+				return literal
+			}
+		}
+		return r
 	}
 }
 
