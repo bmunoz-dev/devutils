@@ -19,7 +19,8 @@ const menuDocker = "docker"
 // announced so the user knows what is coming.
 func menuItems() []tui.MenuItem {
 	return []tui.MenuItem{
-		{ID: menuDocker, Title: "Docker", Desc: "Contenedores, imágenes, Compose y el motor", Enabled: true},
+		{ID: menuDocker, Title: "Docker", Desc: "Contenedores, imágenes, Compose y el motor", Enabled: true,
+			Shortcuts: []string{"dps", "dlog", "dup", "dclean"}},
 		{ID: "markdown", Title: "Markdown → HTML", Desc: "Convierte documentos Markdown a HTML"},
 		{ID: "tests", Title: "Generador de tests", Desc: "Crea esqueletos de pruebas"},
 		{ID: "perf", Title: "Monitor de rendimiento", Desc: "CPU, memoria y disco en vivo"},
@@ -37,7 +38,7 @@ func runMenu(deps Deps, cmd *cobra.Command) error {
 		return err
 	}
 	final, err := tea.NewProgram(
-		tui.NewMenu(menuItems(), theme),
+		tui.NewMenu(menuItems(), theme, menuArt(deps.Env)),
 		tea.WithContext(cmd.Context()),
 	).Run()
 	switch {
@@ -60,4 +61,11 @@ func menuTheme(deps Deps, color bool) (tui.Theme, error) {
 		return tui.Theme{}, err
 	}
 	return tui.NewTheme(cfg.UI.Theme, color), nil
+}
+
+// menuArt tells whether the terminal can show the drawings of the menu. The
+// Linux text console (TERM=linux) has no braille characters in its font.
+func menuArt(env func(string) string) bool {
+	term := env("TERM")
+	return term != "linux" && term != "dumb"
 }

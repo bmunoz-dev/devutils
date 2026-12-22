@@ -17,6 +17,11 @@ type Theme struct {
 	Selected lipgloss.Style // the highlighted row in a list
 	Dim      lipgloss.Style // de-emphasised text (stopped containers, hints)
 	Status   lipgloss.Style // one-line status / message area
+
+	// The root menu is black and white: it uses the terminal's own colours, so
+	// it reads well on dark and light backgrounds.
+	Art  lipgloss.Style // background drawings
+	Mark lipgloss.Style // the highlighted entry of the menu
 }
 
 // NewTheme returns the named theme. Only "default" exists today; unknown names
@@ -41,6 +46,8 @@ func NewTheme(name string, color bool) Theme {
 			Selected: s().Bold(true).Reverse(true),
 			Dim:      s().Faint(true),
 			Status:   s(),
+			Art:      s().Faint(true),
+			Mark:     s().Bold(true).Reverse(true),
 		}
 	}
 	var (
@@ -62,5 +69,7 @@ func NewTheme(name string, color bool) Theme {
 		Selected: s().Foreground(lipgloss.Color("0")).Background(accent).Bold(true),
 		Dim:      s().Foreground(muted).Faint(true),
 		Status:   s().Foreground(muted),
+		Art:      s().Foreground(border),
+		Mark:     s().Bold(true).Reverse(true),
 	}
 }
