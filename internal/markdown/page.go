@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -78,7 +79,7 @@ func RenderPage(d Document, o PageOptions) ([]byte, error) {
 	}{
 		Lang: cmp.Or(d.Meta.Lang, "es"), Title: title, Generator: generator,
 		Delivery: o.Delivery, Author: o.author(d.Meta), Date: o.date(d.Meta),
-		CSS: template.CSS(asset("style.css") + codeCSS()),
+		CSS: template.CSS(fontCSS() + codeCSS() + asset("style.css")),
 	}
 	body := d.Body
 	if o.Delivery && title == d.h1Text {
@@ -90,6 +91,9 @@ func RenderPage(d Document, o PageOptions) ([]byte, error) {
 		data.Contents = d.Headings
 	}
 	scripts := []string{asset("page.js")}
+	if d.Diagrams > 0 {
+		scripts = append(scripts, mermaidJS(), asset("diagrams.js"))
+	}
 	for _, s := range scripts {
 		data.Scripts = append(data.Scripts, template.JS(s))
 	}
@@ -132,3 +136,21 @@ func asset(name string) string {
 	}
 	return strings.ReplaceAll(string(data), "\r\n", "\n")
 }
+
+// fontCSS declares the fonts of the page, Source Serif 4 (SIL Open Font
+// License), with their files inside. They only have Latin letters: any other
+// character uses the next font of the list.
+var fontCSS = sync.OnceValue(func() string {
+	var b strings.Builder
+	for _, f := range []struct{ file, style string }{
+		{"source-serif-4.woff2", "normal"}, {"source-serif-4-italic.woff2", "italic"},
+	} {
+		data, err := assets.ReadFile("assets/fonts/" + f.file)
+		if err != nil {
+			panic(err) // the file is part of the binary
+		}
+		fmt.Fprintf(&b, "@font-face { font-family: \"Source Serif 4\"; font-style: %s; font-weight: 200 900; src: url(data:font/woff2;base64,%s) format(\"woff2\"); }\n",
+			f.style, base64.StdEncoding.EncodeToString(data))
+	}
+	return b.String()
+})

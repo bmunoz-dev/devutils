@@ -87,6 +87,7 @@ func Convert(src []byte, o Options) (Document, error) {
 	root := md.Parser().Parse(text.NewReader(src), parser.WithContext(parser.NewContext()))
 	d.resolveRefs(root, src, o)
 	d.addHeadings(root, src)
+	d.Diagrams = countDiagrams(root, src)
 	if err := d.renderTitle(md.Renderer(), root, src); err != nil {
 		return Document{}, err
 	}

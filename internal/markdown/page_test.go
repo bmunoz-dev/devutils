@@ -143,3 +143,14 @@ func TestRenderPage_DeliveryKeepsTheAnchor(t *testing.T) {
 		t.Errorf("%d elements with the ID of the heading, want 1", n)
 	}
 }
+
+// The page brings its own fonts: it must look the same without a connection.
+func TestRenderPage_Fonts(t *testing.T) {
+	out := page(t, "# Hola\n", PageOptions{})
+	if n := strings.Count(out, "url(data:font/woff2;base64,d09GMg"); n != 2 {
+		t.Errorf("%d embedded fonts, want regular and italic", n)
+	}
+	if len(out) > 200_000 {
+		t.Errorf("a small page takes %d bytes", len(out))
+	}
+}

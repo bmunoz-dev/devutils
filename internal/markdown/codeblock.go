@@ -29,6 +29,10 @@ func (codeRenderer) render(w util.BufWriter, src []byte, n ast.Node, entering bo
 	if !entering {
 		return ast.WalkSkipChildren, nil
 	}
+	if isDiagram(n, src) {
+		_, _ = w.WriteString(`<figure class="diagram"><pre>` + escape(blockText(n, src)) + "</pre></figure>\n")
+		return ast.WalkSkipChildren, nil
+	}
 	lang := ""
 	if f, ok := n.(*ast.FencedCodeBlock); ok {
 		lang = string(f.Language(src))
