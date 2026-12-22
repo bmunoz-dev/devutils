@@ -106,11 +106,16 @@ func TestConvert_Meta(t *testing.T) {
 		src  string
 		want Meta
 	}{
-		"english":     {"---\ntitle: T\nauthor: A\ndate: \"2026-12-01\"\nlang: en\n---\n# H\n", Meta{"T", "A", "2026-12-01", "en"}},
-		"spanish":     {"---\ntítulo: T\nautor: A\nfecha: 2026-12-01\n---\n# H\n", Meta{"T", "A", "2026-12-01", ""}},
-		"several":     {"---\nauthor: [Ana, Luis]\n---\n# H\n", Meta{"H", "Ana, Luis", "", ""}},
-		"first h1":    {"intro\n\n# Uno *dos*\n\n# Tres\n", Meta{"Uno dos", "", "", ""}},
-		"file name":   {"solo texto\n", Meta{"prueba", "", "", ""}},
+		"english":    {"---\ntitle: T\nauthor: A\ndate: \"2026-12-01\"\nlang: en\n---\n# H\n", Meta{"T", "A", "2026-12-01", "en"}},
+		"spanish":    {"---\ntítulo: T\nautor: A\nfecha: 2026-12-01\n---\n# H\n", Meta{"T", "A", "2026-12-01", ""}},
+		"several":    {"---\nauthor: [Ana, Luis]\n---\n# H\n", Meta{"H", "Ana, Luis", "", ""}},
+		"first h1":   {"intro\n\n# Uno *dos*\n\n# Tres\n", Meta{"Uno dos", "", "", ""}},
+		"file name":  {"solo texto\n", Meta{"prueba", "", "", ""}},
+		"as written": {"---\ntitle: 1.10\nauthor: 007\ndate: 2026-12-01T10:00:00Z\n---\n", Meta{"1.10", "007", "2026-12-01", ""}},
+		"version":    {"---\ntitle: 2.0\nauthor: ~\ndate:\n---\n", Meta{"2.0", "", "", ""}},
+		"person":     {"---\ntitle: T\nauthor: {name: Ana, email: a@e.com}\n---\n", Meta{"T", "Ana", "", ""}},
+		"people": {"---\ntitle: T\nautores:\n  - nombre: Ana\n  - &l {name: {given: Luis, family: Paz}}\n  - Eva\n  - *l\n---\n",
+			Meta{"T", "Ana, Luis Paz, Eva, Luis Paz", "", ""}},
 		"empty block": {"---\n---\n# H\n", Meta{"H", "", "", ""}},
 	} {
 		if got := convert(t, tc.src); got.Meta != tc.want || len(got.Warnings) > 0 {
@@ -140,6 +145,15 @@ func TestConvert_RuleAtTheTop(t *testing.T) {
 		d := convert(t, src)
 		if !strings.Contains(d.Body, "Primer texto") || !strings.Contains(d.Body, "Segundo texto") || len(d.Warnings) > 0 {
 			t.Errorf("%q: got %v\n%s", src, d.Warnings, d.Body)
+		}
+	}
+}
+
+// If the author cannot be read, somebody else would sign the delivery.
+func TestConvert_UnreadableAuthor(t *testing.T) {
+	for _, src := range []string{"---\nauthor: {orcid: 1}\n---\n# H\n", "---\nauthor: [Ana, {orcid: 1}]\n---\n# H\n"} {
+		if d := convert(t, src); warningTypes(d.Warnings) != "frontmatter" || !strings.Contains(d.Warnings[0].Message, "author") || d.Warnings[0].Line != 2 {
+			t.Errorf("%q: %+v", src, d.Warnings)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -136,7 +137,7 @@ func (s Source) Resolve(ref string) (string, error) {
 // Candidates returns the paths, from the root, where the file of ref may be
 // or appear later. There are none for what is not a file of the document.
 func (s Source) Candidates(ref string) []string {
-	if !isLocal(ref) {
+	if ref = fromFileURL(ref); !isLocal(ref) {
 		return nil
 	}
 	var out []string
@@ -222,13 +223,39 @@ func (s Source) Image(ref string) (Picture, *Warning) {
 	return Picture{Path: rel, MIME: mime, Data: data}, nil
 }
 
+// driveLetter matches the start of the path of a "file:///C:/x.png".
+var driveLetter = regexp.MustCompile(`^/[a-zA-Z]:`)
+
+// fromFileURL returns the path of a "file:" address of this computer, and
+// any other reference as it is.
+func fromFileURL(ref string) string {
+	u, err := url.Parse(ref)
+	if err != nil || u.Scheme != "file" || u.Path == "" || u.Host != "" && u.Host != "localhost" {
+		return ref
+	}
+	if driveLetter.MatchString(u.Path) {
+		return u.Path[1:]
+	}
+	return u.Path
+}
+
 // ResolveImage answers for Options.Image. Remote images stay as they are;
 // for those of the document, address says where the page finds them.
 func (s Source) ResolveImage(ref string, address func(Picture) string) Ref {
-	if strings.HasPrefix(ref, "data:") {
+	ref = fromFileURL(ref)
+	lower := strings.ToLower(ref)
+	switch {
+	case strings.HasPrefix(lower, "data:"):
 		return Ref{URL: ref}
-	}
-	if ref != "" && !isLocal(ref) {
+	case ref != "" && !isLocal(ref):
+		if strings.HasPrefix(ref, "//") {
+			ref = "https:" + ref // it would be a file in an exported page
+		} else if !strings.HasPrefix(lower, "https:") && !strings.HasPrefix(lower, "http:") {
+			return Ref{Warning: &Warning{
+				Type:    "image_unsupported",
+				Message: fmt.Sprintf("la imagen «%s» no se puede mostrar: solo valen las del documento y las de una página web", ref),
+			}}
+		}
 		return Ref{URL: ref, Warning: &Warning{
 			Type:    "image_remote",
 			Message: fmt.Sprintf("la imagen «%s» está en internet: sin conexión no se verá", ref),

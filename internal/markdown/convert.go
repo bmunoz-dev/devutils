@@ -89,6 +89,7 @@ func Convert(src []byte, o Options) (Document, error) {
 			parser.WithInlineParsers(
 				util.Prioritized(&wikilink.Parser{}, 190),
 				util.Prioritized(commentParser{}, 191),
+				util.Prioritized(formulaParser{}, 192),
 				util.Prioritized(markParser{}, 500),
 			),
 		),
@@ -105,6 +106,7 @@ func Convert(src []byte, o Options) (Document, error) {
 	d.warnExtraCells(root, src)
 	d.warnUnusedFootnotes(root, src)
 	removeComments(root, src)
+	d.warnFormulas(root, src)
 	// The order matters: the first steps produce the links and images that
 	// resolveRefs goes through, and the headings need their final text.
 	d.convertRawHTML(root, src, o)
@@ -112,7 +114,7 @@ func Convert(src []byte, o Options) (Document, error) {
 	convertCallouts(root, src)
 	d.convertWikilinks(root, src, o)
 	d.resolveRefs(root, src, o)
-	d.warnFormulas(root, src)
+	plainAlts(root, src)
 	slices.SortStableFunc(d.Warnings, func(a, b Warning) int { return a.Line - b.Line })
 	d.addHeadings(root, src)
 	d.Diagrams = countDiagrams(root, src)

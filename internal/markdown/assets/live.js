@@ -65,7 +65,7 @@
     main.style.minHeight = main.offsetHeight + "px";
     document.title = part.title;
     main.innerHTML = part.main;
-    document.querySelector(".toc")?.remove();
+    document.querySelector("body > .toc")?.remove();
     document.body.insertAdjacentHTML("afterbegin", part.contents);
     document.body.classList.toggle("has-toc", part.contents !== "");
     warnings.innerHTML = part.warnings;

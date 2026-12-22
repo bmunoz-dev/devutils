@@ -165,6 +165,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	switch {
 	case k == "ctrl+c":
+		m.backToMenu = false // esc may have asked for it, and be waiting
 		return m.quit()
 	case m.question != nil:
 		return m.answer(msg)

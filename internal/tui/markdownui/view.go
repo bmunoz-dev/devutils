@@ -108,7 +108,7 @@ func (m *Model) titleLine() string {
 	if room < 8 {
 		return m.theme.Title.Render(fit(title, m.w))
 	}
-	where := shorten(m.tilde(dir), room)
+	where := shorten(clean(m.tilde(dir)), room)
 	gap := m.w - ansi.StringWidth(title) - ansi.StringWidth(where)
 	return m.theme.Title.Render(title) + strings.Repeat(" ", gap) + m.theme.Muted.Render(where)
 }

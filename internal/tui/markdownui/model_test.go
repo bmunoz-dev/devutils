@@ -587,6 +587,9 @@ func TestQuitting_WaitsForTheExport(t *testing.T) {
 	if m, _ := exporting(&fake{}, "ctrl+c"); !quits(m, "ctrl+c") {
 		t.Error("a second ctrl+c should not wait")
 	}
+	if m, _ := exporting(&fake{}, "esc"); !quits(m, "ctrl+c") || m.BackToMenu() {
+		t.Error("esc and then ctrl+c should leave devutils")
+	}
 	// A failure or a question has to be seen.
 	m, msg := exporting(&fake{err: errors.New("disco lleno")}, "esc")
 	if ends(m, msg) || m.BackToMenu() {
@@ -596,5 +599,13 @@ func TestQuitting_WaitsForTheExport(t *testing.T) {
 	m, msg = exporting(&fake{result: ExportResult{NeedsConfirm: true, Output: "/p/a.html"}}, "esc")
 	if ends(m, msg) || m.question == nil {
 		t.Error("it left without asking")
+	}
+}
+
+func TestView_ControlCharactersInTheFolder(t *testing.T) {
+	m := open(t, (&fake{}).deps("/p/a\nb\x1b[31mc"))
+	first, _, _ := strings.Cut(m.View().Content, "\n")
+	if line := ansi.Strip(first); !strings.Contains(line, "a\uFFFDb\uFFFD[31mc") {
+		t.Errorf("title = %q", line)
 	}
 }

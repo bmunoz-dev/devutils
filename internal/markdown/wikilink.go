@@ -38,7 +38,7 @@ func (d *Document) convertWikilinks(root ast.Node, src []byte, o Options) {
 		default:
 			file, ok := findWiki(o, target)
 			if !ok {
-				d.wikiWarn(n, src, "link_missing", fmt.Sprintf("no se encontró la nota «%s»", target))
+				d.wikiWarn(n, src, "link_missing", "no se encontró la nota "+quoteWiki(target))
 				replaceWithText(n, label)
 				continue
 			}
@@ -87,6 +87,15 @@ func (d *Document) wikiWarn(n ast.Node, src []byte, kind, message string) {
 	d.Warnings = append(d.Warnings, Warning{Type: kind, Message: message, Line: lineOf(n, src)})
 }
 
+// quoteWiki quotes the name of something that was not found. It may be in a
+// folder that is not searched.
+func quoteWiki(name string) string {
+	if strings.Contains(name, "/") {
+		return "«" + name + "»"
+	}
+	return "«" + name + "»; si está en una carpeta oculta o de resultados, como build, escribe su ruta"
+}
+
 func replaceWithText(n ast.Node, text string) {
 	n.Parent().ReplaceChild(n.Parent(), n, textNode(text))
 }
@@ -110,7 +119,7 @@ func (d *Document) wikiLink(n *wikilink.Node, file, fragment, label string) {
 func (d *Document) wikiImage(n *wikilink.Node, src []byte, target, label string, o Options) {
 	file, ok := findWiki(o, target)
 	if !ok {
-		d.wikiWarn(n, src, "image_missing", fmt.Sprintf("no existe la imagen «%s»", target))
+		d.wikiWarn(n, src, "image_missing", "no se encontró la imagen "+quoteWiki(target))
 		replaceWithText(n, target)
 		return
 	}
@@ -135,9 +144,28 @@ func (d *Document) wikiImage(n *wikilink.Node, src []byte, target, label string,
 // under the root of s, for Options.Wiki. Obsidian writes only the name, so
 // the whole folder has to be walked; that happens on the first search, and
 // never for a document without wikilinks.
+//
+// Some folders are not walked (see skipDir). What is there is found by its
+// path from the root, or by its name from a document beside it.
 func NewWikiIndex(s Source) func(name string) (path string, ok bool) {
 	index := sync.OnceValue(func() map[string][]string { return indexNames(s.Root) })
+	resolve := func(ref string) (string, bool) {
+		for _, ext := range []string{"", ".md", ".markdown"} {
+			if file, err := s.Resolve(ref + ext); err == nil {
+				return file, true
+			}
+		}
+		return "", false
+	}
 	return func(name string) (string, bool) {
+		switch full := filepath.ToSlash(name); {
+		case strings.HasPrefix(full, "./") || strings.HasPrefix(full, "../"):
+			return resolve(name)
+		case strings.Contains(full, "/"):
+			if file, ok := resolve("/" + strings.TrimPrefix(full, "/")); ok {
+				return file, true
+			}
+		}
 		want := strings.ToLower(strings.TrimPrefix(filepath.ToSlash(name), "/"))
 		best := ""
 		for _, p := range index()[path.Base(want)] {
@@ -150,7 +178,10 @@ func NewWikiIndex(s Source) func(name string) (path string, ok bool) {
 				best = p
 			}
 		}
-		return best, best != ""
+		if best == "" {
+			return resolve(name)
+		}
+		return best, true
 	}
 }
 

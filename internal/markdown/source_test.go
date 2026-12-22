@@ -160,3 +160,36 @@ func TestSource_Image(t *testing.T) {
 		}
 	}
 }
+
+// "file:" is a file of this computer; any other scheme but the web's is
+// something that the page cannot show.
+func TestSource_ImageSchemes(t *testing.T) {
+	dir := tree(t, map[string]string{"repo/.git/": "", "repo/a.md": "", "repo/mi foto.png": string(pngData), "fuera.png": string(pngData)})
+	s := open(t, filepath.Join(dir, "repo/a.md"), "")
+	file := func(p string) string {
+		p = filepath.ToSlash(p)
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		return "file://" + strings.ReplaceAll(p, " ", "%20")
+	}
+	for ref, want := range map[string]string{ // address and warning
+		file(filepath.Join(s.Root, "mi foto.png")):                                       "mi foto.png ",
+		"FILE://localhost" + file(filepath.Join(s.Root, "mi foto.png"))[len("file://"):]: "mi foto.png ",
+		file(filepath.Join(filepath.Dir(s.Root), "fuera.png")):                           " image_outside",
+		file(filepath.Join(s.Root, "no.png")):                                            " image_missing",
+		"ftp://e.com/x.png":                                                              " image_unsupported",
+		"HTTPS://e.com/x.png":                                                            "HTTPS://e.com/x.png image_remote",
+		"//e.com/x.png":                                                                  "https://e.com/x.png image_remote",
+		"data:image/png;base64,":                                                         "data:image/png;base64, ",
+	} {
+		r := s.ResolveImage(ref, func(p Picture) string { return p.Path })
+		got := r.URL + " "
+		if r.Warning != nil {
+			got += r.Warning.Type
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
+	}
+}

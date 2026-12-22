@@ -63,6 +63,28 @@ func TestNothingIsLostInSilence(t *testing.T) {
 		"what an svg loses": {"<svg>\n<style>g{fill:red}</style><image href=\"x.png\"/><use href=\"https://e.com/x#k\"/><animate/><metadata><rdf:RDF/></metadata>\n<g/></svg>\n",
 			[]string{"<g/></svg>"}, []string{"&lt;", "e.com", "x.png"}, "html_dropped html_dropped html_dropped html_dropped"},
 
+		"repeated footnote":        {"Uno[^a] dos[^b]\n\n[^a]: Sí\n[^a]: PERDIDA\n[^b]:\n    Larga\n", []string{"Sí", "Larga"}, nil, "footnote_unused"},
+		"note after a formula":     {"$$x$$ %%SECRETO%%\n\n$$y$$ <!-- SECRETO -->\n", []string{"$$x$$", "$$y$$"}, []string{"SECRETO", "%%", "&lt;!--"}, "math math"},
+		"text after a formula":     {"$$a*b*c$$ donde ![foto](https://e.com/x.png) y **b**\n", []string{"$$a*b*c$$ donde <img", "<strong>b</strong>"}, nil, "math"},
+		"formula in a sentence":    {"Uno $$a*b*c$$ dos\n", []string{"<p>Uno $$a*b*c$$ dos</p>"}, nil, "math"},
+		"text after a long one":    {"$$\na*b*c\n\nd $$ donde **b** %%SECRETO%%\n", []string{"a*b*c\n\nd $$</pre>", "<strong>b</strong>"}, []string{"SECRETO"}, "math"},
+		"text after its last line": {"$$\na*b*c\n$$ donde **b**\n", []string{"$$\na*b*c\n$$ donde <strong>b</strong>"}, nil, "math"},
+		"not a formula":            {"El PID $$ y `kill $$` y **otro** $$\n", []string{"<code>kill $$</code>", "<strong>otro</strong>"}, nil, ""},
+		"note inside a formula":    {"$$x %%SECRETO%% y$$ z\n", []string{"$$x"}, []string{"SECRETO"}, ""},
+
+		"table tags as words": {"La etiqueta <p> es un párrafo, <li> una lista y <td> una celda\n", []string{"&lt;p&gt; es un", "&lt;li&gt; una lista", "&lt;td&gt; una celda"}, nil, ""},
+		"tags that need no end": {"Uno<br>dos <p align=\"center\">tres\n\n<table>\n<tr><td>a<td>b\n</table>\n",
+			[]string{"Uno<br>dos <p align=\"center\">tres", "<tr><td>a<td>b"}, []string{"&lt;"}, ""},
+
+		"tags in the text of an image": {"![<b title='\"><meta http-equiv=\"refresh\">'>x</b> & \"z\" <archivo>](https://e.com/x.png)\n",
+			[]string{`alt="x &amp; &quot;z&quot; &lt;archivo&gt;"`}, []string{"<meta", "<b"}, ""},
+		"drawing from the internet": {"<svg width=\"9\" cursor=\"url(https://e.com/c.png), auto\"><a fill=\"url(https://e.com/f)\"><rect mask=\"url('https://e.com/m#a')\" fill=\"url(#k)\"/></a></svg>\n",
+			[]string{`<rect fill="url(#k)"/>`}, []string{"e.com"}, "html_dropped html_dropped html_dropped"},
+		"unsafe autolinks": {"<file:///home/ana/doc.pdf> y <javascript:alert(1)> y <https://e.com> y <ana@e.com> y https://f.com\n",
+			[]string{"file:///home/ana/doc.pdf y javascript:alert(1) y", `<a href="https://e.com">`, `<a href="mailto:ana@e.com">`, `<a href="https://f.com">`}, []string{`href="file`, `href="java`}, "link_unsafe link_unsafe"},
+		"spaces in an address": {"<a href=\" https://x.com\">hola</a> y <a href=\"\nhttps://y.\ncom \">z</a> y <a href=\"java&#10;script:x()\">w</a>\n",
+			[]string{`<a href="https://x.com">hola</a>`, `<a href="https://y.com">z</a>`, "<a>w</a>"}, nil, "link_unsafe"},
+
 		"heading as front matter": {"---\n# TITULO\n---\nTexto\n", []string{"TITULO", "Texto"}, nil, ""},
 		"text as front matter":    {"---\n# Uno\nPARRAFO: cosa: otra\n\n- lista\n\n---\nTexto\n", []string{"Uno</h1>", "PARRAFO: cosa: otra", "<li>lista</li>"}, nil, ""},
 		"broken front matter":     {"---\ntitle: a: b\n---\nTexto\n", []string{"Texto"}, []string{"a: b"}, "frontmatter"},

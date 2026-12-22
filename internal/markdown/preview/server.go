@@ -207,7 +207,7 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 // convert converts a document for the browser. Unlike in an exported page,
 // images are asked to this server, and links to other documents open them.
 // It also returns the version of every image, by path. Those that could not be
-// shown are there too, with every path they may have: when the file appears,
+// shown are there too, and the documents of the links that lead nowhere, with every path they may have: when the file appears,
 // or is fixed, the page has to change.
 func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdown.PageOptions, map[string]string, error) {
 	s.mu.Lock()
@@ -240,7 +240,7 @@ func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdow
 		Name: path.Base(src.Path),
 		Wiki: func(name string) (string, bool) {
 			// It could appear in any folder; these are the usual ones.
-			missing := candidates(name, "/"+name)
+			missing := candidates(name, "/"+name, name+".md", "/"+name+".md", name+".markdown", "/"+name+".markdown")
 			file, ok := findWiki(name)
 			if !ok {
 				maps.Copy(images, missing)
@@ -262,7 +262,14 @@ func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdow
 				return s.address(n, p.Path) + "?v=" + url.QueryEscape(images[p.Path])
 			})
 		},
-		Link: func(ref string) markdown.Ref { return s.link(n, src, ref) },
+		Link: func(ref string) markdown.Ref {
+			missing := candidates(ref)
+			answer := s.link(n, src, ref)
+			if answer.Warning != nil && answer.Warning.Type == "link_missing" {
+				maps.Copy(images, missing)
+			}
+			return answer
+		},
 	})
 	if err != nil {
 		images = nil

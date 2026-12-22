@@ -43,12 +43,12 @@ li:has(> input[type="checkbox"]) { list-style: none; } li > input[type="checkbox
 .footnotes { font-size: 1rem; color: var(--muted); margin-top: 3.5rem; } .footnotes hr { margin: 0 0 1.25rem; }
 .delivery { margin: 0 0 3rem; padding-bottom: 1.5rem; border-bottom: 2px solid var(--strong-line); }
 .delivery h1 { margin-bottom: 1.1rem; } .delivery p { margin: 0; color: var(--muted); font-size: 1.1rem; } .delivery .author { color: var(--text); font-weight: 600; }
-.toc { max-width: 43rem; margin: 1.5rem auto 0; padding: 0 1.25rem; font-size: 1rem; line-height: 1.35; }
-.toc summary { cursor: pointer; font-style: italic; color: var(--muted); } .toc ul { list-style: none; margin: .8rem 0 0; padding: 0; } .toc li { margin: .5rem 0; }
-.toc .level-3 { padding-left: 1rem; font-size: .95em; } .toc a { color: var(--text); text-decoration: none; } .toc a:hover { color: var(--link); text-decoration: underline; }
+body > .toc { max-width: 43rem; margin: 1.5rem auto 0; padding: 0 1.25rem; font-size: 1rem; line-height: 1.35; }
+body > .toc summary { cursor: pointer; font-style: italic; color: var(--muted); } body > .toc ul { list-style: none; margin: .8rem 0 0; padding: 0; } body > .toc li { margin: .5rem 0; }
+body > .toc .level-3 { padding-left: 1rem; font-size: .95em; } body > .toc a { color: var(--text); text-decoration: none; } body > .toc a:hover { color: var(--link); text-decoration: underline; }
 @media screen and (min-width: 72rem) {
   .has-toc { display: grid; grid-template-columns: 16rem minmax(0, 1fr) 4rem; }
-  .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; margin: 0; padding: 4.6rem 0 2rem 2.5rem; overflow-y: auto; } .has-toc main { width: 100%; }
+  body > .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; margin: 0; padding: 4.6rem 0 2rem 2.5rem; overflow-y: auto; } .has-toc main { width: 100%; }
 }
 @media screen and (max-width: 40rem) { body { font-size: 1.0625rem; } h1 { font-size: 2.1rem; } h2 { font-size: 1.45rem; } main { padding-top: 2.25rem; } }
 /* Diagrams are always on white, to read the same on every theme. */
@@ -67,7 +67,7 @@ summary.callout-title { cursor: pointer; }
 .math { overflow-x: auto; }
 @media print {
   @page { margin: 2cm; }
-  body { font-size: 11pt; } main { max-width: none; padding: 0; } .toc, .copy { display: none; }
+  body { font-size: 11pt; } main { max-width: none; padding: 0; } body > .toc, button.copy { display: none; }
   .code pre.chroma { white-space: pre-wrap; overflow-wrap: anywhere; } table { display: table; width: auto; }
   h1, h2, h3, h4 { break-after: avoid; } tr, img, svg, .callout { break-inside: avoid; }
 }

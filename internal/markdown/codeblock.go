@@ -75,14 +75,15 @@ func highlight(w util.BufWriter, code, lang string) error {
 	return err
 }
 
-// codeCSS is the style sheet of the highlighted code. The dark colours only
-// apply on a screen: paper is always light.
+// codeCSS is the style sheet of the highlighted code. Paper is always light.
+// The themes do not mix: the dark one does not say every colour, and what it
+// leaves out has to be like the rest of the text, not like the light one.
 var codeCSS = sync.OnceValue(func() string {
 	var light, dark bytes.Buffer
 	// Writing to a buffer cannot fail.
 	_ = codeFormatter.WriteCSS(&light, styles.Get("github"))
 	_ = codeFormatter.WriteCSS(&dark, styles.Get("github-dark"))
-	return light.String() + "@media screen and (prefers-color-scheme: dark) {\n" + dark.String() + "}\n"
+	return "@media print, (prefers-color-scheme: light) {\n" + light.String() + "}\n@media screen and (prefers-color-scheme: dark) {\n" + dark.String() + "}\n"
 })
 
 // blockText returns the text of a block made of lines, such as a code block.

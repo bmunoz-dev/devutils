@@ -23,7 +23,7 @@ function addCopyButtons(root) {
 // The table of contents is open beside the text on a wide screen, and folded
 // above it on a narrow one.
 function placeContents() {
-  const toc = document.querySelector(".toc");
+  const toc = document.querySelector("body > .toc");
   if (toc) toc.open = matchMedia("(min-width: 72rem)").matches;
 }
 

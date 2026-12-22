@@ -66,7 +66,22 @@ func (d *Document) resolveRefs(root ast.Node, src []byte, o Options) {
 			if n.Destination = []byte(d.link(string(n.Destination), lineOf(n, src), o)); len(n.Destination) == 0 {
 				unwrap(n)
 			}
+		case *ast.AutoLink: // <https://…>
+			if n.AutoLinkType == ast.AutoLinkURL && d.link(string(n.URL(src)), lineOf(n, src), o) == "" {
+				replaceWithText(n, string(n.Label(src)))
+			}
 		}
+	}
+}
+
+// plainAlts leaves only text inside the images. It ends up in an attribute,
+// where goldmark would write our clean HTML as it is: a quote in a tag closes
+// the attribute, and what follows becomes part of the page.
+func plainAlts(root ast.Node, src []byte) {
+	for n := range nodes[*ast.Image](root) {
+		alt := plainText(n, src)
+		n.RemoveChildren(n)
+		n.AppendChild(n, textNode(alt))
 	}
 }
 

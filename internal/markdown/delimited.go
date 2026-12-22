@@ -41,6 +41,7 @@ type delimited struct {
 var kindDelimited = ast.NewNodeKind("Delimited")
 
 func (*delimited) Kind() ast.NodeKind           { return kindDelimited }
+func (*delimited) IsRaw() bool                  { return true } // nothing in it is Markdown
 func (n *delimited) Dump(src []byte, level int) { ast.DumpHelper(n, src, level, nil, nil) }
 
 // delimitedParser reads the blocks that begin with mark.
@@ -59,6 +60,9 @@ func (p delimitedParser) Open(parent ast.Node, reader text.Reader, _ parser.Cont
 	if i := bytes.Index(line[indent+len(p.mark):], []byte(p.mark)); i >= 0 {
 		if p.mark == commentMark {
 			return nil, parser.NoChildren // commentParser removes it, and reads what follows
+		}
+		if len(bytes.TrimSpace(line[indent+len(p.mark)+i+len(p.mark):])) > 0 {
+			return nil, parser.NoChildren // the line goes on: formulaParser reads it
 		}
 		end = inside + i + len(p.mark)
 	} else if parent.Kind() == ast.KindDocument {
@@ -143,14 +147,15 @@ func advanceLine(reader text.Reader, line []byte, segment text.Segment) {
 	reader.Advance(segment.Len() - len(line) + len(bytes.TrimSuffix(line, []byte("\n"))))
 }
 
-// Close gives the text after a comment, if any, a paragraph of its own. The
-// comment stays in the tree until removeComments.
+// Close gives the text after the closing mark, if any, a paragraph of its own.
+// The comments stay in the tree until removeComments.
 func (p delimitedParser) Close(node ast.Node, reader text.Reader, _ parser.Context) {
 	n := node.(*delimited)
 	last := n.Lines().At(n.Lines().Len() - 1)
-	if p.mark != commentMark || last.Stop <= n.end {
+	if last.Stop <= n.end {
 		return
 	}
+	n.Lines().Set(n.Lines().Len()-1, last.WithStop(n.end))
 	rest := text.NewSegment(n.end, last.Stop)
 	if rest = rest.TrimLeftSpace(reader.Source()); !rest.IsEmpty() {
 		para := ast.NewParagraph()
@@ -271,6 +276,60 @@ func cutComments(text string) (out string, unclear int) {
 	}
 }
 
+// formulaNode is a $$formula$$ inside a paragraph.
+type formulaNode struct {
+	ast.BaseInline
+	text string // as it was written, with its marks
+	pos  int
+}
+
+var kindFormula = ast.NewNodeKind("Formula")
+
+func (*formulaNode) Kind() ast.NodeKind           { return kindFormula }
+func (n *formulaNode) Dump(src []byte, level int) { ast.DumpHelper(n, src, level, nil, nil) }
+
+// formulaParser reads the $$formulas$$ inside a paragraph.
+type formulaParser struct{}
+
+func (formulaParser) Trigger() []byte { return []byte{formulaMark[0]} }
+
+func (formulaParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
+	line, segment := block.PeekLine()
+	if !bytes.HasPrefix(line, []byte(formulaMark)) {
+		return nil
+	}
+	startLine, start := block.Position()
+	var b strings.Builder
+	b.WriteString(formulaMark)
+	block.Advance(len(formulaMark))
+	for {
+		line, _ := block.PeekLine()
+		if line == nil {
+			break
+		}
+		i := bytes.Index(line, []byte(formulaMark))
+		if i < 0 {
+			b.Write(line)
+			block.AdvanceLine()
+			continue
+		}
+		b.Write(line[:i+len(formulaMark)])
+		inside := b.String()[len(formulaMark):]
+		if strings.TrimSpace(strings.TrimSuffix(inside, formulaMark)) == "" || notFormula.MatchString(inside) {
+			break
+		}
+		block.Advance(i + len(formulaMark))
+		return &formulaNode{text: b.String(), pos: segment.Start}
+	}
+	block.SetPosition(startLine, start)
+	return nil
+}
+
+// notFormula matches what is not written in a formula: code, comments, links
+// and bold text. The "$$" around are then something else, such as the number
+// of a process in a shell.
+var notFormula = regexp.MustCompile("`|%%|<!--|\\]\\(|\\*\\*")
+
 // removeComments takes the %%comments%% out of the document, and the
 // paragraphs that had nothing else.
 func removeComments(root ast.Node, src []byte) {
@@ -323,11 +382,14 @@ func (d *Document) warnComment(line int) {
 }
 
 // warnFormulas notes the formulas of the document, which are not converted.
+// Those inside a paragraph become plain text.
 func (d *Document) warnFormulas(root ast.Node, src []byte) {
+	const message = "las fórmulas no se convierten: se ven como están escritas"
 	for n := range nodes[*delimited](root) {
-		d.Warnings = append(d.Warnings, Warning{
-			Type: "math", Line: lineOf(n, src),
-			Message: "las fórmulas no se convierten: se ven como están escritas",
-		})
+		d.warn("math", lineOf(n, src), message)
+	}
+	for n := range nodes[*formulaNode](root) {
+		d.warn("math", lineAt(src, n.pos), message)
+		replaceWithText(n, n.text)
 	}
 }

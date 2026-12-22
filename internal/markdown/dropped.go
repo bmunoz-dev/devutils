@@ -46,7 +46,8 @@ func cutCell(row []byte) (cell, rest []byte) {
 // footnoteDefinition matches the start of "[^name]: text".
 var footnoteDefinition = regexp.MustCompile(`(?m)^ {0,3}\[\^([^\]\n]+)\]:`)
 
-// warnUnusedFootnotes notes the footnotes that the text never mentions.
+// warnUnusedFootnotes notes the footnotes that the text never mentions, and
+// those that repeat the name of another.
 // goldmark has already removed them, so what gives them away is that no
 // block of the document has their line.
 func (d *Document) warnUnusedFootnotes(root ast.Node, src []byte) {
@@ -68,11 +69,16 @@ func (d *Document) warnUnusedFootnotes(root ast.Node, src []byte) {
 	}
 	for _, m := range matches {
 		name, line := string(src[m[2]:m[3]]), lineAt(src, m[2])
-		if !used[name] && !shown[line] {
-			d.Warnings = append(d.Warnings, Warning{
-				Type: "footnote_unused", Line: line,
-				Message: fmt.Sprintf("la nota al pie «%s» no se ve: el texto no la menciona", name),
-			})
+		if shown[line] {
+			continue
 		}
+		reason := "el texto no la menciona"
+		if used[name] {
+			if len(bytes.TrimSpace(src[m[1]:lineEnd(src, m[1])])) == 0 {
+				continue // its text begins on the next line
+			}
+			reason = "hay otra antes con el mismo nombre"
+		}
+		d.warn("footnote_unused", line, "la nota al pie «%s» no se ve: %s", name, reason)
 	}
 }

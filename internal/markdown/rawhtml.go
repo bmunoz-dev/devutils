@@ -29,7 +29,8 @@ var (
 		"fespotlight fetile feturbulence")
 	// The rest of htmlTags must be closed. If not, it is the name of the
 	// tag, as in "un <details> se pliega".
-	neverClosed = set("br col hr img wbr p li dt dd tr td th thead tbody tfoot colgroup rp rt")
+	voidElements = set("br col hr img wbr")
+	neverClosed  = set("br col hr img wbr p li dt dd tr td th thead tbody tfoot colgroup rp rt")
 
 	// These run or change the page, so they go with all they contain. The
 	// policy of the page would stop them anyway.
@@ -79,6 +80,7 @@ type htmlPart struct {
 	tok    html.Token
 	raw    string
 	line   int
+	inline bool // as in htmlPiece
 	paired bool // it closes another tag or is closed by it
 	gone   bool // an element that has been dropped, already without its content
 }
@@ -258,7 +260,7 @@ func (c *htmlCleaner) read(p *htmlPiece, line int) (open string) {
 			add(escape(raw))
 			continue
 		}
-		part := &htmlPart{tag: tag, kind: kind, tok: tok, raw: raw, line: here}
+		part := &htmlPart{tag: tag, kind: kind, tok: tok, raw: raw, line: here, inline: p.inline}
 		if !p.inline && kind == html.StartTagToken && tag != "embed" && (droppedElements[tag] || mediaElements[tag]) {
 			dropping, dropped, from = tag, raw, here
 			part.gone = true
@@ -356,7 +358,7 @@ func (c *htmlCleaner) write(p *htmlPiece) string {
 			}
 			b.WriteString(part.raw)
 		default:
-			b.WriteString(c.d.cleanTag(part.tok, part.raw, part.line, c.o))
+			b.WriteString(c.d.cleanTag(part.tok, part.raw, part.line, c.svg > 0 || tag == "svg", c.o))
 			switch {
 			case part.kind == html.SelfClosingTagToken && c.svg == 0 && tag != "svg" && !neverClosed[tag]:
 				b.WriteString("</" + tag + ">") // for a browser, <a name="x"/> stays open
@@ -381,8 +383,11 @@ func (c *htmlCleaner) admits(p *htmlPart) bool {
 		return true
 	case !htmlTags[p.tag]:
 		return false
-	case neverClosed[p.tag]:
+	case voidElements[p.tag]:
 		return p.kind != html.EndTagToken || p.paired || p.tag == "br"
+	case neverClosed[p.tag]:
+		// In a sentence, "un <li>" is the name of the tag.
+		return p.paired || p.kind != html.EndTagToken && (!p.inline || len(p.tok.Attr) > 0)
 	case p.kind == html.SelfClosingTagToken:
 		return c.svg > 0 || len(p.tok.Attr) > 0 // <a name="x"/>, but not the name of a tag
 	}
@@ -428,9 +433,16 @@ func aspectRatio(width, height string) string {
 	return "aspect-ratio:" + w[1] + "/" + h[1]
 }
 
+// cleanAddress is an address as browsers read it: they ignore the spaces
+// around it and the line breaks and tabs inside.
+func cleanAddress(ref string) string {
+	return strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(strings.Trim(ref, " \t\n\r\f"))
+}
+
 // cleanTag returns an opening tag without the attributes that run code, and
-// with its image or link resolved.
-func (d *Document) cleanTag(tok html.Token, raw string, line int, o Options) string {
+// with its image or link resolved. drawing says that it belongs to an <svg>,
+// where many attributes are styles.
+func (d *Document) cleanTag(tok html.Token, raw string, line int, drawing bool, o Options) string {
 	kept := make([]html.Attribute, 0, len(tok.Attr))
 	changed := false
 	alt, missing := "", ""
@@ -438,19 +450,23 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, o Options) str
 		return escape(raw) // the name of the tag, not an image
 	}
 	for _, a := range tok.Attr {
-		remote := a.Key == "style" && remoteStyle(a.Val) || svgTags[tok.Data] && outsideRef(a)
-		if strings.HasPrefix(a.Key, "on") || droppedAttributes[a.Key] || remote {
+		if strings.HasPrefix(a.Key, "on") || droppedAttributes[a.Key] {
 			changed = true
+			continue
+		}
+		if (drawing || a.Key == "style") && a.Key != "href" && remoteStyle(a.Val) || svgTags[tok.Data] && outsideRef(a) {
+			changed = true
+			d.warn("html_dropped", line, "se quitó «%s» de un <%s>: carga algo de fuera de la página", a.Key, tok.Data)
 			continue
 		}
 		old := a.Val
 		switch {
 		case tok.Data == "img" && a.Key == "src":
-			if a.Val = d.image(old, line, o); a.Val == "" {
+			if a.Val = d.image(cleanAddress(old), line, o); a.Val == "" {
 				missing = old
 			}
 		case tok.Data == "a" && a.Key == "href":
-			a.Val = d.link(old, line, o)
+			a.Val = d.link(cleanAddress(old), line, o)
 		case tok.Data == "img" && a.Key == "alt":
 			alt = a.Val
 		}

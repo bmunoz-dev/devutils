@@ -553,7 +553,7 @@ devutils markdown html taller.md --entrega --author "Ana Ruiz" --open
 ```
 
 - **Título**: el de `--title`, el de `title` (o `titulo`) al comienzo del documento, su primer `#` o el nombre del archivo, en ese orden.
-- **Autor**: el de `--author`, el de `author` (o `autor`) al comienzo del documento o [`markdown.author`](#configuración) de la configuración. Si no hay ninguno, se exporta igual y avisa.
+- **Autor**: el de `--author`, el de `author` (o `autor`) al comienzo del documento (un nombre, una lista o `{name: Ana}`) o [`markdown.author`](#configuración) de la configuración. Si no hay ninguno, se exporta igual y avisa.
 - **Fecha**: la de `--date`, la de `date` (o `fecha`) o la de hoy.
 
 Lo que no se puede convertir (una imagen que falta, un enlace a un archivo que solo está en tu equipo…) se avisa por stderr, con su línea. Con varios documentos, primero pregunta todo lo que tenga que preguntar y después exporta; si uno falla, sigue con los demás y termina con código 1. `ctrl+c` deja las páginas ya escritas y termina con código 130.
@@ -675,17 +675,17 @@ Al salir se cierran las vistas: las páginas abiertas avisan de que ya no se act
 
 - El Markdown de GitHub: tablas, tareas, tachado, notas al pie y enlaces automáticos, además del código con colores. Los emojis escritos como `:smile:` se quedan así.
 - Diagramas Mermaid, que añaden unos 3,5 MB a la página. Los dibuja el navegador, así que `html` no puede saber si uno tiene errores: conviene revisarlos antes con `view`, donde se avisa y se ve su código.
-- Avisos (`> [!NOTE]` y los de Obsidian, también plegables), `==resaltado==` y enlaces `[[nota]]` e imágenes `![[imagen.png]]` de Obsidian.
+- Avisos (`> [!NOTE]` y los de Obsidian, también plegables), `==resaltado==` y enlaces `[[nota]]` e imágenes `![[imagen.png]]` de Obsidian. Se buscan por su nombre en toda la raíz, menos en las carpetas ocultas y en `node_modules`, `vendor`, `dist`, `build`, `target` y `__pycache__`: para esas, escribe la ruta (`![[build/imagen.png]]`).
 - El HTML habitual en un documento (`<details>`, `<kbd>`, `<img>`, `<svg>`…), sin scripts ni estilos; de los vídeos, audios y páginas incrustadas se avisa, y también de las partes de un `<svg>` que la página no admite, como `<image>` o las animaciones. Cualquier otra etiqueta, como `<archivo>` o `List<String>`, se ve tal como está escrita, igual que una que se abre y no se cierra.
 
 Y lo que conviene saber:
 
 - Los comentarios (`<!-- … -->` y `%%…%%`) **no** llegan a la página, porque suelen ser notas internas. Si no está claro dónde empieza o termina uno (por ejemplo, un `<!--` en mitad de un párrafo que sigue tras una línea en blanco), se ve y hay un aviso: conviene leer los avisos antes de enviar la página.
-- Lo que sobra en una fila con más celdas que el encabezado, o una nota al pie que el texto no menciona, no se ve (GitHub hace lo mismo), pero se avisa.
-- Las fórmulas (`$…$` y `$$…$$`) se ven como están escritas; de los bloques `$$` se avisa.
+- Lo que sobra en una fila con más celdas que el encabezado, o una nota al pie repetida o que el texto no menciona, no se ve (GitHub hace lo mismo), pero se avisa.
+- Las fórmulas entre `$$` se ven como están escritas y se avisa. Las de un solo `$` se leen como texto normal, porque suele ser dinero o una variable.
 - `![[nota]]` no incluye el contenido de la otra nota: queda su nombre y un aviso.
 - Al exportar, los enlaces a archivos locales quedan como texto, porque quien reciba la página no los tiene.
-- Las imágenes de internet no se descargan: sin conexión no se verán.
+- Las imágenes de internet no se descargan: sin conexión no se verán. Las de `file:///` se tratan como las del documento.
 
 ## Docker Desktop y motor nativo
 

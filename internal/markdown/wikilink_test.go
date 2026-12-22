@@ -75,3 +75,23 @@ func TestExport_Wikilinks(t *testing.T) {
 		t.Errorf("warnings: %+v", page.Warnings)
 	}
 }
+
+// Folders such as build are not searched, but a full path is not a search.
+func TestWikiIndex_SkippedFolders(t *testing.T) {
+	dir := tree(t, map[string]string{
+		".git/": "", "a.md": "", "build/y.png": string(pngData), "build/guia.md": "", "build/b.md": "", ".notas/n.md": "", "docs/build/z.md": "",
+	})
+	fromRoot, fromBuild := NewWikiIndex(open(t, filepath.Join(dir, "a.md"), "")), NewWikiIndex(open(t, filepath.Join(dir, "build/b.md"), ""))
+	for name, want := range map[string]string{
+		"build/y.png": "build/y.png", "build/guia": "build/guia.md", "build/guia.md": "build/guia.md", ".notas/n": ".notas/n.md", "guia": "", "y.png": "", "../a": "",
+	} {
+		if got, ok := fromRoot(name); got != want || ok != (want != "") {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	for name, want := range map[string]string{"guia": "build/guia.md", "../a": "a.md", "./guia": "build/guia.md"} {
+		if got, _ := fromBuild(name); got != want {
+			t.Errorf("%s, from build/b.md = %q, want %q", name, got, want)
+		}
+	}
+}

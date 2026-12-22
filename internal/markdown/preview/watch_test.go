@@ -228,3 +228,20 @@ func TestWatch_BrokenDocumentIsOneChange(t *testing.T) {
 		t.Errorf("nothing had changed, but the event is %q", e)
 	}
 }
+
+// A link to a note that does not exist yet must work once it does.
+func TestWatch_MissingNotes(t *testing.T) {
+	repo, address := start(t, "# Uno\n\n[[nota]] y [x](otra.md#a) y [y](../run.sh)\n", markdown.PageOptions{})
+	for i, file := range []string{"docs/nota.md", "docs/otra.md"} {
+		_, page, _ := get(t, address)
+		next := events(t, address, page)
+		time.Sleep(5 * poll)
+		write(t, filepath.Join(repo, file), "# Nueva")
+		if e := next(); e != "change" {
+			t.Fatalf("%s created: event %q", file, e)
+		}
+		if _, page, _ = get(t, address); strings.Count(page, ".md") < i+1 {
+			t.Errorf("%s is not linked", file)
+		}
+	}
+}

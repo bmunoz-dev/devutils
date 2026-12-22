@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -76,23 +77,49 @@ func IsOurs(path string) (bool, error) {
 // halfway never leaves a cut page in place of the previous one. If path is a
 // link, the page goes where it leads: renaming over it would remove the link.
 func WriteFile(path string, data []byte) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
+	path, err := followLinks(path)
+	if err != nil {
+		return err
 	}
-	mode := os.FileMode(0o644)
+	mode, exists := os.FileMode(0o644), false
 	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
+		mode, exists = info.Mode().Perm(), true
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".devutils-*.tmp")
+	// Not os.CreateTemp: its files are only for the owner, and giving them
+	// other permissions later would ignore the umask of the user.
+	tmp := filepath.Join(filepath.Dir(path), ".devutils-"+rand.Text()+".tmp")
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // does nothing after the rename
-	_, err = tmp.Write(data)
-	// CreateTemp only lets the owner read the file.
-	err = errors.Join(err, tmp.Chmod(mode), tmp.Close())
-	if err != nil {
+	defer os.Remove(tmp) // does nothing after the rename
+	_, err = f.Write(data)
+	if exists {
+		err = errors.Join(err, f.Chmod(mode)) // as it was, whatever the umask
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return os.Rename(tmp, path)
+}
+
+// followLinks returns where path leads, which may not exist yet:
+// filepath.EvalSymlinks only follows the links to something that does.
+func followLinks(path string) (string, error) {
+	for range 40 { // as many as Linux follows
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // not a link
+		}
+		if !filepath.IsAbs(target) {
+			// The folder may be a link too, and ".." starts at the real one.
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return "", fmt.Errorf("%s es un enlace que no termina en ningún archivo", path)
 }

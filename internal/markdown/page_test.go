@@ -154,3 +154,29 @@ func TestRenderPage_Fonts(t *testing.T) {
 		t.Errorf("a small page takes %d bytes", len(out))
 	}
 }
+
+// A colour that only the light theme has must not reach the dark one, where
+// it cannot be read.
+func TestCodeCSS_ThemesDoNotMix(t *testing.T) {
+	css := codeCSS()
+	light, dark, ok := strings.Cut(css, "@media screen and (prefers-color-scheme: dark) {\n")
+	if !ok || !strings.HasPrefix(light, "@media print, (prefers-color-scheme: light) {\n") || !strings.HasSuffix(light, "}\n}\n") && !strings.HasSuffix(light, " }\n}\n") {
+		t.Errorf("the light colours apply everywhere: %.120s", css)
+	}
+	if !strings.Contains(light, ".nx") || !strings.Contains(dark, ".chroma") {
+		t.Error("a theme is missing")
+	}
+}
+
+// The document may have things with the class of our table of contents.
+func TestAssets_OnlyTouchTheirOwnContents(t *testing.T) {
+	for _, name := range []string{"live.js", "page.js"} {
+		if strings.Contains(asset(name), `querySelector(".toc")`) {
+			t.Errorf("%s takes a .toc of the document for ours", name)
+		}
+	}
+	_, print, _ := strings.Cut(asset("style.css"), "@media print")
+	if !strings.Contains(print, "body > .toc, button.copy { display: none; }") {
+		t.Error("on paper, a .toc or a .copy of the document is missing")
+	}
+}
