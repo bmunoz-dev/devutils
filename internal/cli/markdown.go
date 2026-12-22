@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -13,11 +14,39 @@ import (
 // newMarkdownCmd builds the `markdown` command group.
 func newMarkdownCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "markdown",
+		Use:     "markdown [carpeta]",
 		Aliases: []string{"md"},
-		Short:   "Convierte documentos Markdown a HTML",
-		Args:    noArgs,
-		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Short:   "Muestra documentos Markdown en el navegador y los exporta a HTML",
+		Long: "Sin subcomando abre una pantalla para buscar documentos en una carpeta, verlos en el navegador y exportarlos.\n\n" +
+			"Sin carpeta busca en la actual; desde tu carpeta personal, en la última que usaste.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return usageErrorf("«%s» acepta una sola carpeta", cmd.CommandPath())
+			}
+			if len(args) == 1 {
+				if info, err := os.Stat(args[0]); err != nil || !info.IsDir() {
+					return usageErrorf("«%s» no es una carpeta ni un comando de «%s»; para un archivo usa «html» o «view»", args[0], cmd.CommandPath())
+				}
+			}
+			return nil
+		},
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveFilterDirs
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !isTTY(deps) {
+				return cmd.Help()
+			}
+			dir := ""
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			_, err := runMarkdown(deps, cmd, dir, false)
+			return err
+		},
 	}
 	cmd.AddCommand(newMarkdownHTMLCmd(deps), newMarkdownViewCmd(deps))
 	return cmd

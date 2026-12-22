@@ -26,15 +26,16 @@ func newMarkdownHTMLCmd(deps Deps) *cobra.Command {
 		open   bool
 	)
 	cmd := &cobra.Command{
-		Use:   "html <archivo...>",
+		Use:   "html [archivo...]",
 		Short: "Exporta documentos Markdown como páginas HTML",
 		Long: "Exporta cada documento como un solo archivo HTML, con las imágenes y los estilos dentro, listo para enviar.\n\n" +
-			"La página queda junto al documento, con el mismo nombre. Si allí hay un archivo que no creó devutils, pregunta antes de reemplazarlo.",
+			"La página queda junto al documento, con el mismo nombre. Si allí hay un archivo que no creó devutils, pregunta antes de reemplazarlo.\n\n" +
+			"Sin archivo, en una terminal, abre un buscador para elegirlo.",
 		ValidArgsFunction: completeDocuments,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			e := newMarkdownEnv(deps, cmd)
 			switch {
-			case len(args) == 0:
+			case len(args) == 0 && (e.json || !isTTY(deps)):
 				return usageErrorf("«%s» necesita al menos un archivo", cmd.CommandPath())
 			case target != "" && len(args) > 1:
 				return usageErrorf("--output solo sirve con un archivo")
@@ -44,6 +45,13 @@ func newMarkdownHTMLCmd(deps Deps) *cobra.Command {
 			cfg, err := config.Load(deps.ConfigPath, deps.Env)
 			if err != nil {
 				return err
+			}
+			if len(args) == 0 {
+				file, err := pickDocument(deps, cmd)
+				if err != nil {
+					return err
+				}
+				args = []string{file}
 			}
 			return e.export(args, target, page, page.options(cfg), open)
 		},

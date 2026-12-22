@@ -38,6 +38,11 @@ type Deps struct {
 	ConfigPath string
 	// RegistryPath is the Compose project registry; empty means docker.DefaultRegistryPath.
 	RegistryPath string
+	// Home is the user's home folder. Empty means unknown.
+	Home string
+	// MarkdownStatePath remembers the folders of the Markdown screen. Empty
+	// means "do not remember".
+	MarkdownStatePath string
 	// GOOS overrides runtime.GOOS (empty means the real one); tests use it.
 	GOOS string
 	// EngineTimeout and EnginePollEvery tune the engine autostart wait;

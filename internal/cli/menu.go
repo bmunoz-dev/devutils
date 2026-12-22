@@ -12,8 +12,11 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/tui"
 )
 
-// Menu entry IDs. Only menuDocker does something today.
-const menuDocker = "docker"
+// IDs of the menu entries that do something today.
+const (
+	menuDocker   = "docker"
+	menuMarkdown = "markdown"
+)
 
 // menuItems lists the utilities shown by the root menu. The disabled ones are
 // announced so the user knows what is coming.
@@ -21,7 +24,8 @@ func menuItems() []tui.MenuItem {
 	return []tui.MenuItem{
 		{ID: menuDocker, Title: "Docker", Desc: "Contenedores, imágenes, Compose y el motor", Enabled: true,
 			Shortcuts: []string{"dps", "dlog", "dup", "dclean"}},
-		{ID: "markdown", Title: "Markdown → HTML", Desc: "Convierte documentos Markdown a HTML"},
+		{ID: menuMarkdown, Title: "Markdown → HTML", Desc: "Lee documentos en el navegador y los exporta", Enabled: true,
+			Shortcuts: []string{"mhtml", "mview"}},
 		{ID: "tests", Title: "Generador de tests", Desc: "Crea esqueletos de pruebas"},
 		{ID: "perf", Title: "Monitor de rendimiento", Desc: "CPU, memoria y disco en vivo"},
 		{ID: "logs", Title: "Analizador de logs", Desc: "Filtra y resume archivos de log"},
@@ -53,8 +57,11 @@ func runMenu(deps Deps, cmd *cobra.Command) error {
 		return menu.Selected(), nil
 	}
 	open := func(id string) (bool, error) {
-		if id == menuDocker {
+		switch id {
+		case menuDocker:
 			return runPanel(deps, cmd, true)
+		case menuMarkdown:
+			return runMarkdown(deps, cmd, "", true)
 		}
 		return false, nil
 	}

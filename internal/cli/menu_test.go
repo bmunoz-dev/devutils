@@ -38,6 +38,18 @@ func TestMenuItems_ShortcutsExist(t *testing.T) {
 	}
 }
 
+func TestMenuItems_Markdown(t *testing.T) {
+	for _, item := range menuItems() {
+		if item.ID == menuMarkdown {
+			if !item.Enabled || !slices.Equal(item.Shortcuts, []string{"mhtml", "mview"}) {
+				t.Errorf("got %+v", item)
+			}
+			return
+		}
+	}
+	t.Error("the menu has no Markdown")
+}
+
 func TestMenuArt_OffInTextConsole(t *testing.T) {
 	for term, want := range map[string]bool{"xterm-256color": true, "": true, "linux": false, "dumb": false} {
 		if got := menuArt(func(string) string { return term }); got != want {

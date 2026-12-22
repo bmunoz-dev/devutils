@@ -15,6 +15,7 @@ import (
 	"github.com/bmunoz-dev/devutils/internal/config"
 	"github.com/bmunoz-dev/devutils/internal/docker"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
+	"github.com/bmunoz-dev/devutils/internal/markdown"
 )
 
 // version is injected at build time: -ldflags "-X main.version=1.0.0".
@@ -27,6 +28,8 @@ func main() {
 
 	// A config path error just means "use the defaults".
 	configPath, _ := config.DefaultPath()
+	// Without a cache folder the Markdown screen just forgets its folders.
+	recentPath, _ := markdown.DefaultRecentPath()
 	// Without a home folder Docker Desktop's settings cannot be found; the
 	// warning about its window is then just skipped.
 	home, _ := os.UserHomeDir()
@@ -50,8 +53,10 @@ func main() {
 		ConfigPath: configPath,
 		// Read (never written) before autostarting Docker Desktop, to warn
 		// when it is going to open its window.
-		DesktopSettings: docker.DesktopSettingsFiles(runtime.GOOS, home, os.Getenv("APPDATA")),
-		OpenBrowser:     openBrowser,
+		DesktopSettings:   docker.DesktopSettingsFiles(runtime.GOOS, home, os.Getenv("APPDATA")),
+		OpenBrowser:       openBrowser,
+		Home:              home,
+		MarkdownStatePath: recentPath,
 	})
 	stop() // os.Exit skips deferred calls
 	os.Exit(exitcode.Code(err))

@@ -115,13 +115,14 @@ func newHarness(t *testing.T) *harness {
 		ResolveEP: func() (docker.Endpoint, error) {
 			return docker.Endpoint{Host: "unix:///test.sock", ContextName: "desktop-linux", Source: docker.SourceContext, IsDesktop: true}, nil
 		},
-		IsTTY:           func() bool { return false },
-		ConfigPath:      filepath.Join(t.TempDir(), "absent.toml"),
-		RegistryPath:    filepath.Join(t.TempDir(), "projects.json"),
-		GOOS:            "linux",
-		EngineTimeout:   2 * time.Second,
-		EnginePollEvery: time.Millisecond,
-		RunSettle:       time.Millisecond,
+		IsTTY:             func() bool { return false },
+		ConfigPath:        filepath.Join(t.TempDir(), "absent.toml"),
+		RegistryPath:      filepath.Join(t.TempDir(), "projects.json"),
+		MarkdownStatePath: filepath.Join(t.TempDir(), "markdown.json"),
+		GOOS:              "linux",
+		EngineTimeout:     2 * time.Second,
+		EnginePollEvery:   time.Millisecond,
+		RunSettle:         time.Millisecond,
 	}
 	return h
 }

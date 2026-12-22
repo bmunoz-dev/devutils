@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bmunoz-dev/devutils/internal/config"
 	"github.com/bmunoz-dev/devutils/internal/exitcode"
 )
 
@@ -21,6 +22,12 @@ func mdFolder(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+func testConfig(author string) config.Config {
+	cfg := config.Default()
+	cfg.Markdown.Author = author
+	return cfg
 }
 
 func readFile(t *testing.T, path string) string {
