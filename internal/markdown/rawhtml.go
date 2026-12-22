@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
 )
 
@@ -18,10 +20,15 @@ var (
 	htmlTags = set("a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del details dfn div dl dt " +
 		"em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p picture pre q rp rt ruby " +
 		"s samp section small span strike strong sub summary sup svg table tbody td tfoot th thead time tr tt u ul var wbr")
-	// These only count inside an <svg>.
-	svgTags = set("circle clippath defs desc ellipse g line lineargradient marker mask path pattern polygon polyline radialgradient rect stop symbol text tspan")
-	// The rest of htmlTags must be closed somewhere in the document. If not,
-	// it is the name of the tag, as in "un <details> se pliega".
+	// These only count inside an <svg>. The ones left out, such as <image>
+	// or <animate>, could bring or change something behind our back.
+	svgTags = set("circle clippath defs desc ellipse filter g line lineargradient marker mask path pattern polygon polyline radialgradient rect stop " +
+		"switch symbol text textpath title tspan use view " +
+		"feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow " +
+		"feflood fefunca fefuncb fefuncg fefuncr fegaussianblur femerge femergenode femorphology feoffset fepointlight fespecularlighting " +
+		"fespotlight fetile feturbulence")
+	// The rest of htmlTags must be closed. If not, it is the name of the
+	// tag, as in "un <details> se pliega".
 	neverClosed = set("br col hr img wbr p li dt dd tr td th thead tbody tfoot colgroup rp rt")
 
 	// These run or change the page, so they go with all they contain. The
@@ -29,6 +36,8 @@ var (
 	droppedElements = set("script style")
 	// The page cannot show these, and the reader misses something.
 	mediaElements = set("iframe object embed video audio")
+	// What is inside these is code: "%%" is not a comment there.
+	codeElements = set("pre code samp")
 
 	droppedAttributes = set("srcset srcdoc action formaction ping background referrerpolicy")
 )
@@ -41,18 +50,37 @@ func set(words string) map[string]bool {
 	return out
 }
 
-// remoteStyle matches a style that loads something. A "\" could hide it.
-var remoteStyle = regexp.MustCompile(`(?i)url\(|image-set\(|\\`)
-
-// closingTag matches the closing tags of a document.
-var closingTag = regexp.MustCompile(`</([a-zA-Z][a-zA-Z0-9]*)`)
-
-// htmlCleaner cleans the pieces of HTML of a document, in order.
+// htmlCleaner cleans the HTML of a document. It does so in three steps,
+// because whether a tag is HTML or a word depends on what comes later: read
+// cuts every piece into parts, pair joins each opening tag with the one that
+// closes it, and write puts the parts together again.
 type htmlCleaner struct {
 	d      *Document
 	o      Options
-	closed map[string]bool // tags that are closed somewhere
-	svg    int             // how many <svg> are open
+	pieces []*htmlPiece
+	svg    int // how many <svg> are open, while writing
+}
+
+// htmlPiece is one node with HTML: a whole block, or a single tag in the
+// middle of a text.
+type htmlPiece struct {
+	node   ast.Node
+	raw    string
+	inline bool
+	parts  []*htmlPart
+}
+
+// htmlPart is a tag, or a text that is already as it must be written.
+type htmlPart struct {
+	text string // of a text; the rest is empty then
+
+	tag    string
+	kind   html.TokenType
+	tok    html.Token
+	raw    string
+	line   int
+	paired bool // it closes another tag or is closed by it
+	gone   bool // an element that has been dropped, already without its content
 }
 
 // convertRawHTML cleans the HTML written in the document and passes its
@@ -62,43 +90,45 @@ type htmlCleaner struct {
 // in another, with Markdown between them. That is why every piece is read
 // tag by tag, without expecting it to be complete.
 func (d *Document) convertRawHTML(root ast.Node, src []byte, o Options) {
-	c := &htmlCleaner{d: d, o: o, closed: map[string]bool{}}
-	for _, m := range closingTag.FindAllSubmatch(src, -1) {
-		c.closed[strings.ToLower(string(m[1]))] = true
-	}
+	c := &htmlCleaner{d: d, o: o}
 	for n := range nodes[ast.Node](root) {
 		if !hangsFrom(n, root) {
 			continue // it was inside a comment
 		}
 		switch n := n.(type) {
 		case *ast.RawHTML: // one tag, or one comment
-			var piece strings.Builder
+			var raw strings.Builder
 			for i := range n.Segments.Len() {
 				segment := n.Segments.At(i)
-				piece.Write(segment.Value(src))
+				raw.Write(segment.Value(src))
 			}
-			out, _ := c.clean(piece.String(), lineOf(n, src), true)
-			if out == escape(piece.String()) {
-				// Text and not HTML, so it counts in the ID of a heading.
-				n.Parent().ReplaceChild(n.Parent(), n, textNode(piece.String()))
-				continue
-			}
-			replaceWithHTML(n, out)
+			p := &htmlPiece{node: n, raw: raw.String(), inline: true}
+			c.read(p, lineOf(n, src))
+			c.pieces = append(c.pieces, p)
 		case *ast.HTMLBlock:
-			piece := blockText(n, src)
+			p := &htmlPiece{node: n, raw: blockText(n, src)}
 			if n.HasClosure() {
-				piece += string(n.ClosureLine.Value(src))
+				p.raw += string(n.ClosureLine.Value(src))
 			}
 			line := lineOf(n, src)
-			out, open := c.clean(piece, line, false)
-			if open != "" && !hideComment(n, src) {
+			if open := c.read(p, line); open != "" && !hideComment(n, src) {
 				// It never ends. Showing it is better than losing the rest
 				// of the document.
-				out += "<pre>" + escape(open) + "</pre>\n"
-				d.warnComment(line + strings.Count(strings.TrimSuffix(piece, open), "\n"))
+				p.parts = append(p.parts, &htmlPart{text: "<pre>" + escape(open) + "</pre>\n"})
+				d.warnComment(line + strings.Count(strings.TrimSuffix(p.raw, open), "\n"))
 			}
-			replaceWithHTML(n, out)
+			c.pieces = append(c.pieces, p)
 		}
+	}
+	c.pair(src)
+	for _, p := range c.pieces {
+		out := c.write(p)
+		if p.inline && out == escape(p.raw) {
+			// Text and not HTML, so it counts in the ID of a heading.
+			replaceWithText(p.node, p.raw)
+			continue
+		}
+		replaceWithHTML(p.node, out)
 	}
 }
 
@@ -170,13 +200,13 @@ func extent(block ast.Node) (from, to int) {
 	return max(from, 0), to
 }
 
-// clean returns a piece of HTML with only what the page admits. open is the
-// comment that the piece leaves without its end, if any. inline says that
-// the piece is a single tag in the middle of a text.
-func (c *htmlCleaner) clean(piece string, line int, inline bool) (out, open string) {
-	var b strings.Builder
-	z := html.NewTokenizer(strings.NewReader(piece))
+// read cuts a piece into parts, and leaves out what never reaches the page.
+// It returns the comment that the piece leaves without its end, if any.
+func (c *htmlCleaner) read(p *htmlPiece, line int) (open string) {
+	add := func(text string) { p.parts = append(p.parts, &htmlPart{text: text}) }
+	z := html.NewTokenizer(strings.NewReader(p.raw))
 	dropping, dropped, from := "", "", 0 // the element being dropped, what it had and its line
+	code, warned := 0, false
 	for {
 		kind := z.Next()
 		raw := string(z.Raw()) // Token reuses its memory
@@ -188,14 +218,13 @@ func (c *htmlCleaner) clean(piece string, line int, inline bool) (out, open stri
 			// What is left is a tag without its ">". As text it cannot join
 			// what comes next and become a tag in the browser.
 			dropped += raw
-			switch {
-			case dropping == "":
-				b.WriteString(escape(raw))
-			default:
-				b.WriteString("<pre>" + escape(dropped) + "</pre>\n")
+			if dropping == "" {
+				add(escape(raw))
+			} else {
+				add("<pre>" + escape(dropped) + "</pre>\n")
 				c.d.warn("html_open", from, "el <%s> no se cierra: lo que sigue se ve sin convertir", dropping)
 			}
-			return b.String(), open
+			return open
 		}
 		tok := z.Token()
 		tag, start := tok.Data, kind != html.EndTagToken
@@ -207,9 +236,18 @@ func (c *htmlCleaner) clean(piece string, line int, inline bool) (out, open stri
 			}
 			continue
 		case kind == html.TextToken:
+			if code == 0 {
+				// goldmark does not look for comments here.
+				text, unclear := cutComments(raw)
+				if unclear >= 0 && !warned {
+					warned = true
+					c.d.warnComment(here + strings.Count(raw[:unclear], "\n"))
+				}
+				raw = text
+			}
 			// Go reads some elements as text where a browser may not, and a
 			// tag inside would pass without being looked at.
-			b.WriteString(strings.ReplaceAll(raw, "<", "&lt;"))
+			add(strings.ReplaceAll(raw, "<", "&lt;"))
 			continue
 		case kind == html.CommentToken && strings.HasPrefix(raw, commentStart):
 			if !strings.HasSuffix(raw, commentEnd) && !strings.HasSuffix(raw, "--!>") {
@@ -217,47 +255,177 @@ func (c *htmlCleaner) clean(piece string, line int, inline bool) (out, open stri
 			}
 			continue
 		case kind == html.CommentToken || kind == html.DoctypeToken: // "<?php ?>" is read as a comment
-			b.WriteString(escape(raw))
+			add(escape(raw))
 			continue
 		}
-		if start && !inline && kind == html.StartTagToken && tag != "embed" && (droppedElements[tag] || mediaElements[tag]) {
+		part := &htmlPart{tag: tag, kind: kind, tok: tok, raw: raw, line: here}
+		if !p.inline && kind == html.StartTagToken && tag != "embed" && (droppedElements[tag] || mediaElements[tag]) {
 			dropping, dropped, from = tag, raw, here
-		}
-		switch {
-		case mediaElements[tag]:
-			if start {
-				c.d.warn("html_dropped", here, "se quitó un <%s>: la página no puede mostrarlo", tag)
-			}
-		case dropping != "" || tag == "source": // an <img> goes with it
-		case !c.admits(tag):
-			b.WriteString(escape(raw))
-		case !start:
-			if tag == "svg" {
-				c.svg = max(c.svg-1, 0)
-			}
-			b.WriteString(raw)
-		default:
-			if tag == "svg" && kind == html.StartTagToken {
-				c.svg++
-			}
-			b.WriteString(c.d.cleanTag(tok, raw, here, c.o))
-		}
-		if dropping == "" {
+			part.gone = true
+		} else {
 			z.NextIsNotRawText() // look at every tag, whatever it is inside of
+		}
+		if codeElements[tag] && kind == html.StartTagToken {
+			code++
+		} else if codeElements[tag] && !start {
+			code = max(code-1, 0)
+		}
+		p.parts = append(p.parts, part)
+	}
+}
+
+// pair joins the tags of the document. One in the middle of a paragraph only
+// goes with others of the same paragraph: "un <details> se pliega" must not
+// open what a real </details> closes later. At the start of a paragraph it
+// may open something longer, and at the end it may close it.
+func (c *htmlCleaner) pair(src []byte) {
+	type opening struct {
+		part  *htmlPart
+		block ast.Node
+		outer bool // it may be closed in another block
+	}
+	open := map[string][]opening{}
+	for _, p := range c.pieces {
+		block, first, last := p.node, true, true
+		if p.inline {
+			for block.Type() != ast.TypeBlock {
+				block = block.Parent()
+			}
+			first = p.node.Parent() == block && onlyHTML(p.node, ast.Node.PreviousSibling, src)
+			last = p.node.Parent() == block && onlyHTML(p.node, ast.Node.NextSibling, src)
+		}
+		for _, part := range p.parts {
+			if part.gone {
+				continue
+			}
+			switch part.kind {
+			case html.StartTagToken:
+				open[part.tag] = append(open[part.tag], opening{part, block, first})
+			case html.EndTagToken:
+				list := open[part.tag]
+				for i := len(list) - 1; i >= 0; i-- {
+					if o := list[i]; o.block == block || o.outer && last {
+						o.part.paired, part.paired = true, true
+						open[part.tag] = list[:i] // what opened inside it never closed
+						break
+					}
+				}
+			}
 		}
 	}
 }
 
-// admits tells whether a tag works as HTML here.
-func (c *htmlCleaner) admits(tag string) bool {
-	if svgTags[tag] && c.svg > 0 {
-		return true
+// onlyHTML tells whether there is nothing but tags and spaces from n to one
+// end of its paragraph.
+func onlyHTML(n ast.Node, next func(ast.Node) ast.Node, src []byte) bool {
+	for s := next(n); s != nil; s = next(s) {
+		if t, ok := s.(*ast.Text); ok && util.IsBlank(t.Value(src)) {
+			continue
+		}
+		if _, ok := s.(*ast.RawHTML); !ok {
+			return false
+		}
 	}
-	return htmlTags[tag] && (neverClosed[tag] || c.closed[tag])
+	return true
+}
+
+// write returns a piece with only what the page admits.
+func (c *htmlCleaner) write(p *htmlPiece) string {
+	var b strings.Builder
+	for _, part := range p.parts {
+		tag, start := part.tag, part.kind != html.EndTagToken
+		switch {
+		case tag == "":
+			b.WriteString(part.text)
+		case mediaElements[tag]:
+			if start {
+				c.d.warn("html_dropped", part.line, "se quitó un <%s>: la página no puede mostrarlo", tag)
+			}
+		case tag == "source": // the <img> that goes with it is enough
+		case c.svg > 0 && !c.admits(part):
+			// As text it would not be seen either.
+			if start && tag != "script" && tag != "metadata" && !strings.Contains(tag, ":") {
+				c.d.warn("html_dropped", part.line, "el dibujo pierde un <%s>: la página no lo admite dentro de un <svg>", tag)
+			}
+		case part.gone:
+		case !c.admits(part):
+			b.WriteString(escape(part.raw))
+		case !start:
+			if tag == "svg" {
+				c.svg--
+			}
+			b.WriteString(part.raw)
+		default:
+			b.WriteString(c.d.cleanTag(part.tok, part.raw, part.line, c.o))
+			switch {
+			case part.kind == html.SelfClosingTagToken && c.svg == 0 && tag != "svg" && !neverClosed[tag]:
+				b.WriteString("</" + tag + ">") // for a browser, <a name="x"/> stays open
+			case part.kind == html.StartTagToken && tag == "svg":
+				c.svg++
+			}
+		}
+	}
+	return b.String()
+}
+
+// admits tells whether a tag works as HTML here.
+func (c *htmlCleaner) admits(p *htmlPart) bool {
+	switch {
+	case p.gone:
+		return false
+	case c.svg > 0 && p.tag == "title":
+		return p.paired // open, it would swallow the page if the <svg> is not right
+	case c.svg > 0 && p.tag == "use" && p.kind != html.EndTagToken:
+		return !slices.ContainsFunc(p.tok.Attr, outsideRef)
+	case c.svg > 0 && svgTags[p.tag]:
+		return true
+	case !htmlTags[p.tag]:
+		return false
+	case neverClosed[p.tag]:
+		return p.kind != html.EndTagToken || p.paired || p.tag == "br"
+	case p.kind == html.SelfClosingTagToken:
+		return c.svg > 0 || len(p.tok.Attr) > 0 // <a name="x"/>, but not the name of a tag
+	}
+	return p.paired
+}
+
+// outsideRef tells whether an attribute of a drawing points out of the page.
+func outsideRef(a html.Attribute) bool {
+	return (a.Key == "href" || a.Key == "xlink:href") && !strings.HasPrefix(strings.TrimSpace(a.Val), "#")
 }
 
 func (d *Document) warn(kind string, line int, format string, a ...any) {
 	d.Warnings = append(d.Warnings, Warning{Type: kind, Line: line, Message: fmt.Sprintf(format, a...)})
+}
+
+// remoteStyle tells whether a style loads something: it could bring it from
+// the internet, and tell who reads. Only url(#id), a part of a drawing, is
+// inside the page. A "\" could hide the rest.
+func remoteStyle(style string) bool {
+	style = strings.ToLower(style)
+	if strings.Contains(style, `\`) || strings.Contains(style, "image-set(") {
+		return true
+	}
+	for _, rest := range strings.Split(style, "url(")[1:] {
+		if !strings.HasPrefix(strings.TrimLeft(rest, " \t\n\"'"), "#") {
+			return true
+		}
+	}
+	return false
+}
+
+// pixels matches the sizes that aspectRatio can use.
+var pixels = regexp.MustCompile(`^([1-9]\d*)(?:px)?$`)
+
+// aspectRatio is the style of an image that has both sizes. When it does not
+// fit, the page makes it narrower and this keeps the proportion that the
+// author gave. It is empty if a size is missing or is not in pixels.
+func aspectRatio(width, height string) string {
+	w, h := pixels.FindStringSubmatch(width), pixels.FindStringSubmatch(height)
+	if w == nil || h == nil {
+		return ""
+	}
+	return "aspect-ratio:" + w[1] + "/" + h[1]
 }
 
 // cleanTag returns an opening tag without the attributes that run code, and
@@ -270,8 +438,7 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, o Options) str
 		return escape(raw) // the name of the tag, not an image
 	}
 	for _, a := range tok.Attr {
-		// A style can bring things from the internet, and tell who reads.
-		remote := a.Key == "style" && remoteStyle.MatchString(a.Val)
+		remote := a.Key == "style" && remoteStyle(a.Val) || svgTags[tok.Data] && outsideRef(a)
 		if strings.HasPrefix(a.Key, "on") || droppedAttributes[a.Key] || remote {
 			changed = true
 			continue
@@ -295,6 +462,17 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, o Options) str
 		}
 		kept = append(kept, a)
 	}
+	if tok.Data == "img" {
+		if ratio := aspectRatio(attribute(kept, "width"), attribute(kept, "height")); ratio != "" {
+			style := strings.TrimRight(attribute(kept, "style"), "; \n")
+			if style != "" {
+				style += ";"
+			}
+			kept = slices.DeleteFunc(kept, func(a html.Attribute) bool { return a.Key == "style" })
+			kept = append(kept, html.Attribute{Key: "style", Val: style + ratio})
+			changed = true
+		}
+	}
 	switch {
 	case missing != "" && alt != "":
 		return escape(alt)
@@ -305,4 +483,13 @@ func (d *Document) cleanTag(tok html.Token, raw string, line int, o Options) str
 	}
 	tok.Attr = kept
 	return tok.String()
+}
+
+func attribute(list []html.Attribute, key string) string {
+	for _, a := range list {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
 }

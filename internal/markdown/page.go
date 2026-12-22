@@ -76,6 +76,7 @@ var pageTemplate = template.Must(template.New("page.html").ParseFS(assets, "asse
 type pageData struct {
 	Lang, Title, TitleID, Generator, CSP, Author, Date string
 
+	Heading  template.HTML // the title in the header of a delivery
 	Delivery bool
 	CSS      template.CSS
 	Body     template.HTML
@@ -92,7 +93,12 @@ func contentData(d Document, o PageOptions) pageData {
 		Delivery: o.Delivery, Author: o.author(d.Meta), Date: o.date(d.Meta),
 		Live: o.Live, Warnings: d.Warnings,
 	}
+	data.Heading = template.HTML(escape(data.Title))
 	if o.Delivery && data.Title == d.h1Text {
+		// All of it goes to the header: it may have a logo or a link.
+		if _, inner, ok := strings.Cut(d.h1HTML, ">"); ok {
+			data.Heading = template.HTML(strings.TrimSuffix(strings.TrimSpace(inner), "</h1>"))
+		}
 		data.Body = template.HTML(strings.Replace(d.Body, d.h1HTML, "", 1))
 		data.TitleID = d.h1ID // links to that heading go to the header now
 	}

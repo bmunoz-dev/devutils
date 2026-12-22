@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"sync"
@@ -146,6 +147,9 @@ func (a *markdownActions) export(file string, delivery, overwrite bool) (markdow
 	src, err := markdown.OpenSource(file, "")
 	if err != nil {
 		return r, err
+	}
+	if sameFile(r.Output, file) { // it may be a link
+		return r, fmt.Errorf("el destino %s es el propio documento", r.Output)
 	}
 	if !overwrite {
 		ours, err := markdown.IsOurs(r.Output)

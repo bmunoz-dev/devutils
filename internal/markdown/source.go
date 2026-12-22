@@ -102,7 +102,7 @@ func (s Source) ReadFile(rel string) ([]byte, error) {
 var errOutside = errors.New("está fuera de la raíz del documento")
 
 // Resolve finds the file that ref, written in the document, points to and
-// returns its path from the root. References are written in many ways
+// returns its path from the root, with its links followed. References are written in many ways
 // (escaped or not, with a "?raw=true", with "\"), so it tries them in turn.
 func (s Source) Resolve(ref string) (string, error) {
 	outside := false
@@ -116,11 +116,14 @@ func (s Source) Resolve(ref string) (string, error) {
 		if err != nil || info.IsDir() {
 			continue
 		}
-		// The file may be a link to another place.
-		if real, err := realPath(filepath.Join(s.Root, filepath.FromSlash(rel))); err == nil {
-			if _, ok := within(s.Root, real); !ok {
-				return "", errOutside
-			}
+		// The file may be a link to another place. ReadFile refuses the
+		// links with an absolute path, so what counts is where it leads.
+		real, err := realPath(filepath.Join(s.Root, filepath.FromSlash(rel)))
+		if err != nil {
+			return "", err
+		}
+		if rel, ok = within(s.Root, real); !ok {
+			return "", errOutside
 		}
 		return rel, nil
 	}
@@ -128,6 +131,26 @@ func (s Source) Resolve(ref string) (string, error) {
 		return "", errOutside
 	}
 	return "", fs.ErrNotExist
+}
+
+// Candidates returns the paths, from the root, where the file of ref may be
+// or appear later. There are none for what is not a file of the document.
+func (s Source) Candidates(ref string) []string {
+	if !isLocal(ref) {
+		return nil
+	}
+	var out []string
+	for _, c := range candidates(ref) {
+		rel, ok := s.locate(c)
+		if !ok && strings.HasPrefix(c, "/") { // locate only accepts it if it exists
+			rel = strings.TrimPrefix(path.Clean(c), "/")
+			ok = filepath.IsLocal(filepath.FromSlash(rel))
+		}
+		if ok {
+			out = append(out, rel)
+		}
+	}
+	return out
 }
 
 // candidates are the paths that ref may stand for, the most literal first.

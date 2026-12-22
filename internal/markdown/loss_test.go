@@ -37,6 +37,32 @@ func TestNothingIsLostInSilence(t *testing.T) {
 		"script as a word": {"Un <script> no se ejecuta.\n", []string{"&lt;script&gt; no se ejecuta"}, nil, ""},
 		"php and doctype":  {"Con <?php x ?> y <!DOCTYPE html>\n", []string{"&lt;?php x ?&gt;", "&lt;!DOCTYPE html&gt;"}, nil, ""},
 
+		"closed only in code": {"Usa `</details>` para cerrar.\n\nEl <details> se pliega\n\ntexto\n",
+			[]string{"El &lt;details&gt; se pliega", "<code>&lt;/details&gt;</code>"}, []string{"<details>"}, ""},
+		"mention and a real one": {"El <details> se pliega\n\n<details>\n<summary>S</summary>\n\ndentro\n\n</details>\n\nUsa </details> al final\n",
+			[]string{"El &lt;details&gt; se pliega", "<details>\n<summary>S</summary>", "<p>dentro</p>\n</details>", "Usa &lt;/details&gt; al final"}, nil, ""},
+		"mention inside a real one": {"<details>\n<summary>S</summary>\n\nEl <details> se pliega\n\n</details>\n",
+			[]string{"<details>\n<summary>S</summary>", "El &lt;details&gt; se pliega", "</details>"}, nil, ""},
+		"closed in the last paragraph": {"<details><summary>S</summary>\n\ndentro </details>\n", []string{"<details><summary>S</summary>", "dentro </details>"}, nil, ""},
+		"closed in a hidden comment":   {"<details> sin cerrar\n\n<!-- x\n\n</details>\n\n-->\n\nFIN\n", []string{"&lt;details&gt; sin cerrar", "FIN"}, []string{"x"}, ""},
+
+		"shell conditions": {"if [[ -f a || -f b ]]; then [[ $x == a | $y ]] o ![[ a#b ]]\n",
+			[]string{"if [[ -f a || -f b ]]; then [[ $x == a | $y ]] o ![[ a#b ]]"}, nil, ""},
+		"shell condition in a table": {"| a |\n|---|\n| [[ a \\|\\| b#c ]] |\n", []string{"[[ a || b#c ]]"}, nil, ""},
+
+		"comment in html":            {"<div>\n%% SECRETO %%\nuno %%SECRETO%% dos\n</div>\n", []string{"<div>", "uno  dos"}, []string{"SECRETO", "%%"}, ""},
+		"unclear comments in html":   {"<div>\n%% <b>nota</b> %%\n</div>\n\n<div>\npalabra%%nota%%\n</div>\n", []string{"nota"}, nil, "comment_visible comment_visible"},
+		"percentages in html":        {"<div>\n100%% y 200%%, sube 10%% ya\n</div>\n\n<pre>\n%% nodo %%\n</pre>\n", []string{"100%% y 200%%", "%% nodo %%"}, nil, ""},
+		"comment after a digit":      {"Precio 100%%revisar con Ana%% listo.\n", []string{"100%%revisar"}, nil, "comment_visible"},
+		"it ends in a digit too":     {"Precio 100%%desde 2026%% listo.\n", []string{"100%%desde"}, nil, "comment_visible"},
+		"percentages":                {"Pasa de 100%% a 200%%, y 10%%, 20%%.\n", []string{"100%% a 200%%"}, nil, ""},
+		"comment after a percentage": {"100%% seguro %%nota%% fin\n", []string{"100%% seguro"}, []string{"nota"}, ""},
+
+		"parts of an svg": {"<svg viewBox=\"0 0 9 9\"><title>T</title><defs><g id=\"k\"/><filter id=\"f\"><feGaussianBlur stdDeviation=\"2\"/></filter></defs><use href=\"#k\"/><use xlink:href=\"#k\"/><g style=\"fill:url(#k)\"/></svg>\n",
+			[]string{"<title>T</title>", `<use href="#k"/>`, `<use xlink:href="#k"/>`, `<feGaussianBlur stdDeviation="2"/>`, `style="fill:url(#k)"`}, []string{"&lt;"}, ""},
+		"what an svg loses": {"<svg>\n<style>g{fill:red}</style><image href=\"x.png\"/><use href=\"https://e.com/x#k\"/><animate/><metadata><rdf:RDF/></metadata>\n<g/></svg>\n",
+			[]string{"<g/></svg>"}, []string{"&lt;", "e.com", "x.png"}, "html_dropped html_dropped html_dropped html_dropped"},
+
 		"heading as front matter": {"---\n# TITULO\n---\nTexto\n", []string{"TITULO", "Texto"}, nil, ""},
 		"text as front matter":    {"---\n# Uno\nPARRAFO: cosa: otra\n\n- lista\n\n---\nTexto\n", []string{"Uno</h1>", "PARRAFO: cosa: otra", "<li>lista</li>"}, nil, ""},
 		"broken front matter":     {"---\ntitle: a: b\n---\nTexto\n", []string{"Texto"}, []string{"a: b"}, "frontmatter"},
@@ -100,5 +126,51 @@ func TestRenderPage_IDsOfItsOwn(t *testing.T) {
 	}
 	if strings.Contains(asset("diagrams.js"), `"diagram-"`) {
 		t.Error("Mermaid removes the element that has the ID it is given")
+	}
+}
+
+// The header of a delivery takes the place of the first heading, with all
+// that was in it.
+func TestRenderPage_DeliveryKeepsTheHeading(t *testing.T) {
+	d, err := Convert([]byte("# ![Logo](logo.png) [Informe](https://e.com) `x`[^1]\n\nHola\n\n[^1]: Nota\n"), Options{Name: "a.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := PageOptions{Delivery: true, Date: "Hoy", Author: "Ana"}
+	full, err := RenderPage(d, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := RenderPart(d, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string]string{"page": string(full), "part": part.Main} {
+		for _, want := range []string{`<img src="logo.png"`, `<a href="https://e.com">Informe</a>`, "<code>x</code>", `id="fnref:1"`, "<h1"} {
+			if n := strings.Count(out, want); n != 1 {
+				t.Errorf("%s: %q is %d times", name, want, n)
+			}
+		}
+	}
+	if part.Title != "Logo Informe x" {
+		t.Errorf("title = %q", part.Title)
+	}
+}
+
+// The size that the author gives to an image counts. With both numbers the
+// proportion is written apart, for when the image does not fit.
+func TestImageSize(t *testing.T) {
+	src := "<img src=\"a.png\" height=\"60\">\n\n<img src=\"b.png\" width=\"300\" height=\"100\" style=\"float:left\">\n\n<img src=\"c.png\" width=\"100%\" height=\"9\">\n\n![[d.png|50x20]]\n"
+	d, err := Convert([]byte(src), Options{Name: "a.md", Wiki: func(n string) (string, bool) { return n, true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<img src="a.png" height="60">`, `float:left;aspect-ratio:300/100"`, `<img src="c.png" width="100%" height="9">`, `style="aspect-ratio:50/20"`} {
+		if !strings.Contains(d.Body, want) {
+			t.Errorf("no %s in\n%s", want, d.Body)
+		}
+	}
+	if css := asset("style.css"); strings.Contains(css, "img, svg { max-width: 100%; height: auto; }") || !strings.Contains(css, "img:not([height])") {
+		t.Error("the styles ignore the height of the images")
 	}
 }

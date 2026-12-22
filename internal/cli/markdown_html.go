@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bmunoz-dev/devutils/internal/config"
+	"github.com/bmunoz-dev/devutils/internal/exitcode"
 	"github.com/bmunoz-dev/devutils/internal/markdown"
 )
 
@@ -53,7 +55,7 @@ func newMarkdownHTMLCmd(deps Deps) *cobra.Command {
 				}
 				args = []string{file}
 			}
-			return e.export(args, target, page, page.options(cfg), open)
+			return e.export(cmd.Context(), args, target, page, page.options(cfg), open)
 		},
 	}
 	page.add(cmd)
@@ -77,8 +79,9 @@ type exported struct {
 
 // export converts files. First it checks every target and asks what it has
 // to ask, and only then it writes: a "no" or a mistake in the last file must
-// not leave the job half done. A document that fails does not stop the rest.
-func (e *markdownEnv) export(files []string, target string, flags pageFlags, page markdown.PageOptions, open bool) error {
+// not leave the job half done. A document that fails does not stop the rest,
+// but Ctrl+C does.
+func (e *markdownEnv) export(ctx context.Context, files []string, target string, flags pageFlags, page markdown.PageOptions, open bool) error {
 	jobs := make([]*exported, len(files))
 	for i, file := range files {
 		job := &exported{Input: file, Output: outputFor(file, target), Warnings: []markdown.Warning{}}
@@ -90,13 +93,33 @@ func (e *markdownEnv) export(files []string, target string, flags pageFlags, pag
 			return err
 		}
 	}
-	for _, job := range jobs {
+	for i, job := range jobs {
+		if ctx.Err() != nil {
+			return e.interrupted(jobs, i)
+		}
 		e.exportOne(job, page)
 		if job.err == nil && open {
 			e.open(fileURL(job.Output))
 		}
 	}
 	return e.report(jobs)
+}
+
+// interrupted reports the documents that were done before Ctrl+C. The JSON
+// has the rest too, because it promises an element for every file.
+func (e *markdownEnv) interrupted(jobs []*exported, done int) error {
+	if e.json {
+		for _, job := range jobs[done:] {
+			if job.err == nil {
+				job.err = exitcode.ErrInterrupted
+			}
+		}
+		done = len(jobs)
+	}
+	if done > 0 {
+		_ = e.report(jobs[:done]) // the interruption is what counts
+	}
+	return exitcode.ErrInterrupted
 }
 
 // outputFor is where file is exported to. A folder as target gets the file
@@ -115,13 +138,19 @@ func outputFor(file, target string) string {
 // page of the same run, and asks before replacing a file that is not ours.
 func (e *markdownEnv) checkTargets(jobs []*exported) error {
 	from := map[string]string{} // output -> its input
+	inputs := make([]os.FileInfo, len(jobs))
+	for i, job := range jobs {
+		inputs[i], _ = os.Stat(job.Input) // nil if it does not exist
+	}
 	for _, job := range jobs {
 		if job.err != nil {
 			continue
 		}
-		for _, other := range jobs {
-			if sameFile(job.Output, other.Input) {
-				return usageErrorf("el destino %s es el propio documento %s", job.Output, other.Input)
+		if target, err := os.Stat(job.Output); err == nil {
+			for i, input := range inputs {
+				if input != nil && os.SameFile(target, input) {
+					return usageErrorf("el destino %s es el propio documento %s", job.Output, jobs[i].Input)
+				}
 			}
 		}
 		target := targetKey(job.Output)

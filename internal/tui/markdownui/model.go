@@ -81,6 +81,8 @@ type Model struct {
 
 	question *question // nil when nothing is being asked
 	busy     string    // what is being done; empty when idle
+	saving   bool      // it is an export, which must not be left half done
+	leaving  bool      // the user wants to leave as soon as it ends
 	note     note
 
 	picked     string
@@ -135,7 +137,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.busy = ""
 		m.note = viewNote(msg)
 	case exportedMsg:
-		m.onExported(msg)
+		return m.onExported(msg)
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	case tea.MouseClickMsg:
@@ -191,6 +193,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.refilter("")
 			return nil
 		}
+		if m.leaving {
+			return nil // already waiting
+		}
 		m.backToMenu = m.deps.FromMenu
 		return m.quit()
 	case "ctrl+o":
@@ -213,7 +218,15 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	return m.edit(msg)
 }
 
+// quit ends the program. It would not wait for an export, and the page would
+// be lost without a word, so then it leaves when the export ends. Asking for
+// it again with ctrl+c does not wait.
 func (m *Model) quit() tea.Cmd {
+	if m.saving && !m.leaving {
+		m.leaving = true
+		m.busy += " Al terminar se cierra; ctrl+c sale sin esperar."
+		return nil
+	}
 	m.cancel()
 	return tea.Quit
 }
@@ -258,17 +271,26 @@ func (m *Model) view() tea.Cmd {
 
 func (m *Model) export(name, file string, delivery, overwrite bool) tea.Cmd {
 	export := m.deps.Export
+	if m.busy == "" {
+		m.saving = true
+	}
 	return m.act("Exportando "+name+"…", func() tea.Msg {
 		r, err := export(file, delivery, overwrite)
 		return exportedMsg{name: name, file: file, delivery: delivery, result: r, err: err}
 	})
 }
 
-func (m *Model) onExported(msg exportedMsg) {
-	m.busy = ""
+func (m *Model) onExported(msg exportedMsg) tea.Cmd {
+	leaving := m.leaving
+	m.busy, m.saving, m.leaving = "", false, false
+	if msg.err == nil && !msg.result.NeedsConfirm && leaving {
+		return m.quit()
+	}
+	// It stays: a failure or a question has to be seen.
+	m.backToMenu = false
 	if msg.err != nil || !msg.result.NeedsConfirm {
 		m.note = exportNote(msg, m.tilde(msg.result.Output))
-		return
+		return nil
 	}
 	target := clean(filepath.Base(msg.result.Output))
 	m.question = &question{
@@ -276,6 +298,7 @@ func (m *Model) onExported(msg exportedMsg) {
 			[]string{"Ya existe junto al documento y no lo creó devutils."}, true),
 		target: target, name: msg.name, file: msg.file, delivery: msg.delivery,
 	}
+	return nil
 }
 
 // answer handles a key while a question is open.

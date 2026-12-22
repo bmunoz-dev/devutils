@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -279,5 +280,50 @@ func TestMarkdownHTML_SameTargetTwoSpellings(t *testing.T) {
 	t.Chdir(dir)
 	if err := newHarness(t).run("mhtml", "n.md", filepath.Join(dir, "n.markdown")); exitcode.Code(err) != 2 || exists("n.html") {
 		t.Errorf("code %d (%v), want 2 and nothing written", exitcode.Code(err), err)
+	}
+}
+
+func TestMarkdownHTML_Interrupted(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		dir := mdFolder(t, map[string]string{"a.md": "# A", "b.md": "# B", "c.md": "# C"})
+		h := newHarness(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		h.deps.OpenBrowser = func(string) error { cancel(); return nil } // after the first
+		args := []string{"mhtml", "--open"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		for _, name := range []string{"a.md", "b.md", "c.md"} {
+			args = append(args, filepath.Join(dir, name))
+		}
+		if err := execute(ctx, h.deps, args); exitcode.Code(err) != 130 {
+			t.Errorf("json=%v: code %d (%v), want 130", asJSON, exitcode.Code(err), err)
+		}
+		if !exists(filepath.Join(dir, "a.html")) || exists(filepath.Join(dir, "b.html")) || exists(filepath.Join(dir, "c.html")) {
+			t.Errorf("json=%v: it should stop after the first", asJSON)
+		}
+		if !asJSON {
+			if out := h.out.String(); !strings.Contains(out, "a.html") || strings.Contains(out, "b.html") {
+				t.Errorf("stdout = %q", out)
+			}
+			continue
+		}
+		var got []exported
+		if err := json.Unmarshal(h.out.Bytes(), &got); err != nil || len(got) != 3 || got[0].Error != "" || got[1].Error == "" || got[2].Error == "" {
+			t.Errorf("%v: %+v", err, got)
+		}
+	}
+}
+
+// The document may be somebody else's: it must not write on the terminal.
+func TestMarkdownHTML_ControlCharactersInWarnings(t *testing.T) {
+	dir := mdFolder(t, map[string]string{"a.md": "![x](<a\x1b[31mb\u009b2J.png>)\n"})
+	h := newHarness(t)
+	if err := h.run("mhtml", filepath.Join(dir, "a.md")); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.errBuf.String(); strings.ContainsAny(s, "\x1b\u009b") || !strings.Contains(s, "[31mb") {
+		t.Errorf("stderr = %q", s)
 	}
 }

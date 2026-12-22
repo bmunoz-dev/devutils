@@ -2,7 +2,9 @@ package cli
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -101,5 +103,49 @@ func TestMarkdownActions_View(t *testing.T) {
 	// A slow key press may arrive when the screen has already closed.
 	if _, err := a.view(filepath.Join(dir, "a.md")); err == nil {
 		t.Error("no server should start after closing")
+	}
+}
+
+// A link named like the page may lead to the document itself.
+func TestMarkdownActions_ExportNeverReplacesTheDocument(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need special permissions")
+	}
+	dir := mdFolder(t, map[string]string{"a.md": "# Hola\n"})
+	doc := filepath.Join(dir, "a.md")
+	if err := os.Symlink(doc, filepath.Join(dir, "a.html")); err != nil {
+		t.Fatal(err)
+	}
+	a := newMarkdownActions(newHarness(t).deps, testConfig(""))
+	defer a.close()
+	if _, err := a.export(doc, false, true); err == nil || readFile(t, doc) != "# Hola\n" {
+		t.Errorf("err = %v, the document has %q", err, readFile(t, doc))
+	}
+}
+
+// Bash takes the first suggestion as the folder to look in when it is told
+// to complete folders, and here the first ones are the subcommands.
+func TestMarkdown_CompletesFolders(t *testing.T) {
+	dir := mdFolder(t, map[string]string{"hola.txt": ""})
+	for _, name := range []string{"docs", "hojas", ".oculta"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	sep := string(filepath.Separator)
+	for word, want := range map[string]string{
+		"":              "html view docs" + sep + " hojas" + sep + " :2",
+		"h":             "html hojas" + sep + " :2",
+		".o":            ".oculta" + sep + " :2",
+		dir + sep + "d": filepath.Join(dir, "docs") + sep + " :2",
+		"no/x":          ":2",
+	} {
+		if got := complete(t, newHarness(t), "markdown", word); got != want {
+			t.Errorf("%q = %q, want %q", word, got, want)
+		}
+	}
+	if got := complete(t, newHarness(t), "markdown", "docs", ""); got != ":4" {
+		t.Errorf("a second folder = %q", got)
 	}
 }

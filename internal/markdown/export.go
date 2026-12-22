@@ -73,8 +73,12 @@ func IsOurs(path string) (bool, error) {
 }
 
 // WriteFile writes data in a temporary file and renames it, so an error
-// halfway never leaves a cut page in place of the previous one.
+// halfway never leaves a cut page in place of the previous one. If path is a
+// link, the page goes where it leads: renaming over it would remove the link.
 func WriteFile(path string, data []byte) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()

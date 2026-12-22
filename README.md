@@ -556,7 +556,7 @@ devutils markdown html taller.md --entrega --author "Ana Ruiz" --open
 - **Autor**: el de `--author`, el de `author` (o `autor`) al comienzo del documento o [`markdown.author`](#configuración) de la configuración. Si no hay ninguno, se exporta igual y avisa.
 - **Fecha**: la de `--date`, la de `date` (o `fecha`) o la de hoy.
 
-Lo que no se puede convertir (una imagen que falta, un enlace a un archivo que solo está en tu equipo…) se avisa por stderr, con su línea. Con varios documentos, primero pregunta todo lo que tenga que preguntar y después exporta; si uno falla, sigue con los demás y termina con código 1.
+Lo que no se puede convertir (una imagen que falta, un enlace a un archivo que solo está en tu equipo…) se avisa por stderr, con su línea. Con varios documentos, primero pregunta todo lo que tenga que preguntar y después exporta; si uno falla, sigue con los demás y termina con código 1. `ctrl+c` deja las páginas ya escritas y termina con código 130.
 
 Con `--json` devuelve una lista con un elemento por documento: `input`, `output`, `bytes`, `warnings` (lista de `type`, `message` y `line`, que es `0` si no se conoce) y `error` (vacío si salió bien).
 
@@ -667,7 +667,7 @@ Se abre con `devutils markdown`. Lista los `.md` y `.markdown` de una carpeta y 
 | `ctrl+d` | Exportar como entrega, con título, autor y fecha |
 | `ctrl+o` | Elegir otra carpeta |
 | `esc` | Borrar el filtro; sin filtro, volver al menú o salir |
-| `ctrl+c` | Salir |
+| `ctrl+c` | Salir; si hay una exportación en curso, espera a que termine (otra vez `ctrl+c` sale sin esperar) |
 
 Al salir se cierran las vistas: las páginas abiertas avisan de que ya no se actualizan. En la lista de carpetas salen primero las recientes, donde `enter` busca directamente; en las demás, `enter` entra, `ctrl+s` busca en la carpeta que se está mostrando y `esc` vuelve sin cambiar nada. Se recuerdan las diez últimas en `os.UserCacheDir()/devutils/markdown.json`.
 
@@ -676,7 +676,7 @@ Al salir se cierran las vistas: las páginas abiertas avisan de que ya no se act
 - El Markdown de GitHub: tablas, tareas, tachado, notas al pie y enlaces automáticos, además del código con colores. Los emojis escritos como `:smile:` se quedan así.
 - Diagramas Mermaid, que añaden unos 3,5 MB a la página. Los dibuja el navegador, así que `html` no puede saber si uno tiene errores: conviene revisarlos antes con `view`, donde se avisa y se ve su código.
 - Avisos (`> [!NOTE]` y los de Obsidian, también plegables), `==resaltado==` y enlaces `[[nota]]` e imágenes `![[imagen.png]]` de Obsidian.
-- El HTML habitual en un documento (`<details>`, `<kbd>`, `<img>`, `<svg>`…), sin scripts ni estilos; de los vídeos, audios y páginas incrustadas se avisa. Cualquier otra etiqueta, como `<archivo>` o `List<String>`, se ve tal como está escrita.
+- El HTML habitual en un documento (`<details>`, `<kbd>`, `<img>`, `<svg>`…), sin scripts ni estilos; de los vídeos, audios y páginas incrustadas se avisa, y también de las partes de un `<svg>` que la página no admite, como `<image>` o las animaciones. Cualquier otra etiqueta, como `<archivo>` o `List<String>`, se ve tal como está escrita, igual que una que se abre y no se cierra.
 
 Y lo que conviene saber:
 

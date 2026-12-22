@@ -549,3 +549,52 @@ func TestFinder_ReplacesTheFileItAskedAbout(t *testing.T) {
 		t.Errorf("exported %v", asked)
 	}
 }
+
+// Leaving in the middle of an export would leave it half done.
+func TestQuitting_WaitsForTheExport(t *testing.T) {
+	exporting := func(f *fake, k string) (*Model, tea.Msg) {
+		t.Helper()
+		f.files = map[string][]string{"/p": {"a.md"}}
+		d := f.deps("/p")
+		d.FromMenu = true
+		m := open(t, d)
+		m.useFolder("/p") // so the only command is the export
+		_, cmd := m.Update(key("ctrl+e"))
+		msg := cmd()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			msg = batch[0]()
+		}
+		if quits(m, k) || m.ctx.Err() != nil {
+			t.Fatalf("%s left without waiting", k)
+		}
+		has(t, m, "Exportando a.md", "ctrl+c")
+		return m, msg
+	}
+	ends := func(m *Model, msg tea.Msg) bool {
+		_, cmd := m.Update(msg)
+		if cmd == nil {
+			return false
+		}
+		_, ok := cmd().(tea.QuitMsg)
+		return ok
+	}
+	if m, msg := exporting(&fake{}, "esc"); !ends(m, msg) || !m.BackToMenu() {
+		t.Error("esc: it should go back to the menu when the export ends")
+	}
+	if m, msg := exporting(&fake{}, "ctrl+c"); !ends(m, msg) || m.BackToMenu() {
+		t.Error("ctrl+c: it should leave when the export ends")
+	}
+	if m, _ := exporting(&fake{}, "ctrl+c"); !quits(m, "ctrl+c") {
+		t.Error("a second ctrl+c should not wait")
+	}
+	// A failure or a question has to be seen.
+	m, msg := exporting(&fake{err: errors.New("disco lleno")}, "esc")
+	if ends(m, msg) || m.BackToMenu() {
+		t.Error("it left with an error that nobody saw")
+	}
+	has(t, m, "disco lleno")
+	m, msg = exporting(&fake{result: ExportResult{NeedsConfirm: true, Output: "/p/a.html"}}, "esc")
+	if ends(m, msg) || m.question == nil {
+		t.Error("it left without asking")
+	}
+}

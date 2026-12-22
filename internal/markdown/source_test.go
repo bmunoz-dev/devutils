@@ -112,6 +112,14 @@ func TestSource_Image(t *testing.T) {
 		}
 	}
 	s := open(t, filepath.Join(dir, "repo/docs/a.md"), "")
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(s.Root, "logo.png"), filepath.Join(dir, "repo/docs/dentro.png")); err != nil {
+			t.Fatal(err)
+		}
+		if pic, w := s.Image("dentro.png"); w != nil || pic.Path != "logo.png" {
+			t.Errorf("an absolute link inside the root: %+v, %+v", pic.Path, w)
+		}
+	}
 	for ref, want := range map[string]string{ // MIME type or warning type
 		"mi foto.png":                       "image/png",
 		"mi%20foto.png":                     "image/png",

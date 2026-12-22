@@ -3,7 +3,9 @@ package markdown
 import (
 	"bytes"
 	"regexp"
+	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -185,34 +187,88 @@ func (commentParser) Parse(parent ast.Node, block text.Reader, pc parser.Context
 	before := block.PrecendingCharacter()
 	startLine, start := block.Position()
 	block.Advance(len(commentMark))
-	closed := false
-	for !closed {
-		line, _ := block.PeekLine()
+	end := -1 // where the closing mark is
+	for end < 0 {
+		line, seg := block.PeekLine()
 		if line == nil {
 			break
 		}
 		if i := bytes.Index(line, []byte(commentMark)); i >= 0 {
+			end = seg.Start - seg.Padding + i
 			block.Advance(i + len(commentMark))
-			closed = true
 		} else {
 			block.AdvanceLine()
 		}
 	}
 	// "100%% seguro y 200%% más" is not a comment, and after a letter it is
 	// not clear.
-	letter := unicode.IsLetter(before)
-	if closed && !letter && !unicode.IsDigit(before) {
+	closed, letter, digit := end >= 0, unicode.IsLetter(before), unicode.IsDigit(before)
+	if closed && !letter && !digit {
 		return &commentNode{}
 	}
 	block.SetPosition(startLine, start)
 
 	atStart := before == '\n' && !parent.HasChildren()
 	elsewhere := bytes.Contains(block.Source()[segment.Start+len(commentMark):], []byte(commentMark))
-	if closed && letter || !closed && !letter && !unicode.IsDigit(before) && (atStart || elsewhere) {
+	unclear := closed && (letter || digit && !percentages(string(block.Source()), segment.Start, end))
+	if unclear || !closed && !letter && !digit && (atStart || elsewhere) {
 		seen, _ := pc.Get(visibleComments).([]int)
 		pc.Set(visibleComments, append(seen, segment.Start))
 	}
 	return nil
+}
+
+// percentages tells whether two marks, the first one after a digit, are only
+// signs, as in "de 100%% a 200%%", and not a comment that begins too close to
+// a number, as in "100%%preguntar a Ana%%".
+func percentages(text string, open, end int) bool {
+	inside, after := text[open+len(commentMark):end], text[end+len(commentMark):]
+	first, _ := utf8.DecodeRuneInString(inside)
+	last, _ := utf8.DecodeLastRuneInString(inside)
+	switch {
+	case inside == "":
+		return true
+	case unicode.IsLetter(first):
+		return false
+	case unicode.IsDigit(last):
+		return true
+	}
+	// "100%% seguro %%nota%%": the second mark opens the comment.
+	next, _ := utf8.DecodeRuneInString(after)
+	return unicode.IsSpace(last) && after != "" && !unicode.IsSpace(next)
+}
+
+// cutComments removes the %%comments%% of a text inside HTML, with the same
+// rules as commentParser. unclear is the position of the first mark that
+// stays in view and may be a comment, or -1.
+func cutComments(text string) (out string, unclear int) {
+	var b strings.Builder
+	unclear = -1
+	kept := 0 // up to where text is already in b or left out
+	for pos := 0; ; {
+		i := strings.Index(text[pos:], commentMark)
+		if i < 0 {
+			b.WriteString(text[kept:])
+			return b.String(), unclear
+		}
+		open := pos + i
+		pos = open + len(commentMark)
+		end := strings.Index(text[pos:], commentMark)
+		if end >= 0 {
+			end += pos
+		}
+		before, _ := utf8.DecodeLastRuneInString(text[:open])
+		closed, letter, digit := end >= 0, unicode.IsLetter(before), unicode.IsDigit(before)
+		switch {
+		case closed && !letter && !digit:
+			b.WriteString(text[kept:open])
+			pos = end + len(commentMark)
+			kept = pos
+		case unclear >= 0:
+		case closed && (letter || !percentages(text, open, end)), !closed && !letter && !digit:
+			unclear = open
+		}
+	}
 }
 
 // removeComments takes the %%comments%% out of the document, and the

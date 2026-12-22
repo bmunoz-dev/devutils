@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bmunoz-dev/devutils/internal/output"
 	"github.com/bmunoz-dev/devutils/internal/tui/components"
 )
 
@@ -276,14 +276,7 @@ func (m *Model) tilde(path string) string {
 
 // clean removes the control characters of a text that comes from outside,
 // such as a file name: the terminal would obey them.
-func clean(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '�'
-		}
-		return r
-	}, s)
-}
+func clean(s string) string { return output.Clean(s) }
 
 // fit cuts or pads plain text to exactly width cells.
 func fit(s string, width int) string {

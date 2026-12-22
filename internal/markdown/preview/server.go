@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -205,7 +206,9 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, n int, sr
 
 // convert converts a document for the browser. Unlike in an exported page,
 // images are asked to this server, and links to other documents open them.
-// It also returns the version of every image, by path.
+// It also returns the version of every image, by path. Those that could not be
+// shown are there too, with every path they may have: when the file appears,
+// or is fixed, the page has to change.
 func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdown.PageOptions, map[string]string, error) {
 	s.mu.Lock()
 	options := s.roots[n].opened[src.Path]
@@ -221,11 +224,38 @@ func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdow
 		return markdown.Document{}, options, nil, err
 	}
 	images := map[string]string{}
+	// The versions are taken before looking for the file, so one that is
+	// created right after is a change.
+	candidates := func(refs ...string) map[string]string {
+		out := map[string]string{}
+		for _, ref := range refs {
+			for _, file := range src.Candidates(ref) {
+				out[file] = fileVersion(src.Root, file)
+			}
+		}
+		return out
+	}
+	findWiki := markdown.NewWikiIndex(src) // a new one, to find the notes created since
 	doc, err := markdown.Convert(data, markdown.Options{
 		Name: path.Base(src.Path),
-		Wiki: markdown.NewWikiIndex(src), // a new one, to find the notes created since
+		Wiki: func(name string) (string, bool) {
+			// It could appear in any folder; these are the usual ones.
+			missing := candidates(name, "/"+name)
+			file, ok := findWiki(name)
+			if !ok {
+				maps.Copy(images, missing)
+			}
+			return file, ok
+		},
 		Image: func(ref string) markdown.Ref {
+			missing, shown := candidates(ref), false
+			defer func() {
+				if !shown {
+					maps.Copy(images, missing)
+				}
+			}()
 			return src.ResolveImage(ref, func(p markdown.Picture) string {
+				shown = true
 				images[p.Path] = fileVersion(src.Root, p.Path)
 				// The version makes the browser ask again for an image that
 				// changed; the address alone would show the old one.
@@ -235,12 +265,15 @@ func (s *Server) convert(n int, src markdown.Source) (markdown.Document, markdow
 		Link: func(ref string) markdown.Ref { return s.link(n, src, ref) },
 	})
 	if err != nil {
-		return doc, options, nil, err
+		images = nil
 	}
-	doc.CheckDelivery(options)
 	s.mu.Lock()
 	s.roots[n].images[src.Path] = images
 	s.mu.Unlock()
+	if err != nil {
+		return doc, options, nil, err
+	}
+	doc.CheckDelivery(options)
 	return doc, options, images, nil
 }
 

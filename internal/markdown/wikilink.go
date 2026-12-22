@@ -27,11 +27,7 @@ func (d *Document) convertWikilinks(root ast.Node, src []byte, o Options) {
 		switch {
 		// [[ -f x ]] is a condition of the shell, not a link.
 		case strings.HasPrefix(string(n.Target), " "):
-			mark := "[["
-			if n.Embed {
-				mark = "![["
-			}
-			replaceWithText(n, mark+" "+label+" ]]")
+			replaceWithText(n, wikiSource(n, src))
 		case target == "":
 			d.wikiLink(n, "", fragment, label)
 		case n.Embed && !isNote(target):
@@ -49,6 +45,26 @@ func (d *Document) convertWikilinks(root ast.Node, src []byte, o Options) {
 			d.wikiLink(n, "/"+file, fragment, label)
 		}
 	}
+}
+
+// wikiSource is n as it was written. The parser only keeps the position of
+// the label, so the start is counted back from there.
+func wikiSource(n *wikilink.Node, src []byte) string {
+	label := n.FirstChild().(*ast.Text).Segment
+	start := label.Start
+	if src[start-1] == '|' {
+		start -= 1 + len(n.Fragment)
+		if src[start-1] == '#' {
+			start--
+		}
+		start -= len(n.Target)
+	}
+	start -= len("[[")
+	if n.Embed {
+		start -= len("!")
+	}
+	// In a table every "|" is written "\|".
+	return strings.ReplaceAll(string(src[start:label.Stop+len("]]")]), `\|`, "|")
 }
 
 func findWiki(o Options, name string) (string, bool) {
@@ -106,6 +122,9 @@ func (d *Document) wikiImage(n *wikilink.Node, src []byte, target, label string,
 		img.SetAttributeString("width", []byte(m[1]))
 		if m[2] != "" {
 			img.SetAttributeString("height", []byte(m[2]))
+			if ratio := aspectRatio(m[1], m[2]); ratio != "" {
+				img.SetAttributeString("style", []byte(ratio))
+			}
 		}
 	}
 	img.AppendChild(img, textNode(label))

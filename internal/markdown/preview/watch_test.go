@@ -174,3 +174,57 @@ func TestWatch_Reconnecting(t *testing.T) {
 		t.Errorf("nothing had changed, but the event is %q", e)
 	}
 }
+
+// An image that is not there yet, or that goes and comes back, must appear
+// without having to save the document.
+func TestWatch_MissingImages(t *testing.T) {
+	repo, address := start(t, "# Uno\n\n![p](../img/p%201.png) ![[w.png]] ![r](/r.png) ![f](../img/falsa.png)\n", markdown.PageOptions{})
+	for _, file := range []string{"img/p 1.png", "docs/w.png", "r.png", "img/falsa.png"} {
+		_, page, _ := get(t, address)
+		had := strings.Count(page, "<img")
+		next := events(t, address, page)
+		time.Sleep(5 * poll)
+		write(t, filepath.Join(repo, file), string(pngData))
+		if e := next(); e != "change" {
+			t.Fatalf("%s created: event %q", file, e)
+		}
+		if _, page, _ = get(t, address); strings.Count(page, "<img") != had+1 {
+			t.Errorf("%s is not in the page", file)
+		}
+	}
+	for name, change := range map[string]func() error{
+		"deleted": func() error { return os.Remove(filepath.Join(repo, "r.png")) },
+	} {
+		_, page, _ := get(t, address)
+		next := events(t, address, page)
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		if e := next(); e != "change" {
+			t.Fatalf("%s: event %q", name, e)
+		}
+	}
+	_, page, _ := get(t, address)
+	next := events(t, address, page)
+	write(t, filepath.Join(repo, "r.png"), string(pngData))
+	if e := next(); e != "change" {
+		t.Errorf("back again: event %q", e)
+	}
+}
+
+// A document that cannot be converted has no images, whatever it had before:
+// the page would otherwise reload again and again.
+func TestWatch_BrokenDocumentIsOneChange(t *testing.T) {
+	repo, address := start(t, "# Uno\n\n![x](../img/x.png)\n", markdown.PageOptions{})
+	get(t, address)
+	write(t, filepath.Join(repo, "docs/doc.md"), "\xff\xfe#\x00")
+	_, page, _ := get(t, address)
+	next := events(t, address, page)
+	time.Sleep(20 * poll)
+	if err := os.Remove(filepath.Join(repo, "docs/doc.md")); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(); e != "gone" {
+		t.Errorf("nothing had changed, but the event is %q", e)
+	}
+}

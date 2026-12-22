@@ -19,7 +19,9 @@ h4, h5, h6 { font-size: 1.1875rem; font-weight: 700; margin: 1.75rem 0 .4rem; }
 p { margin: 0 0 1.15rem; text-wrap: pretty; }
 a { color: var(--link); text-decoration-thickness: .06em; text-underline-offset: .18em; }
 strong { font-weight: 700; }
-img, svg { max-width: 100%; height: auto; }
+img, svg { max-width: 100%; }
+/* The height that the author gives counts, but nothing is deformed if it does not fit. */
+img:not([height]), img[style*="aspect-ratio"], svg:not([height]), svg[width][viewBox] { height: auto; } img { object-fit: contain; }
 hr { border: 0; margin: 3rem auto; width: 6rem; border-top: 1px solid var(--strong-line); }
 blockquote { margin: 1.9rem 0; padding: 0 0 0 1.4rem; border-left: 2px solid var(--link); font-size: 1.22rem; line-height: 1.5; font-style: italic; }
 blockquote > :last-child { margin-bottom: 0; }

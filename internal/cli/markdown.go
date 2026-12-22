@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -30,11 +33,14 @@ func newMarkdownCmd(deps Deps) *cobra.Command {
 			}
 			return nil
 		},
-		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		ValidArgsFunction: func(_ *cobra.Command, args []string, word string) ([]string, cobra.ShellCompDirective) {
 			if len(args) > 0 {
 				return nil, cobra.ShellCompDirectiveNoFileComp
 			}
-			return nil, cobra.ShellCompDirectiveFilterDirs
+			// Not ShellCompDirectiveFilterDirs: bash then takes the first
+			// suggestion as the folder to look in, and Cobra puts the
+			// subcommands there.
+			return foldersFrom(word), cobra.ShellCompDirectiveNoSpace
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !isTTY(deps) {
@@ -96,11 +102,14 @@ func (e *markdownEnv) warn(ws []markdown.Warning) {
 	}
 }
 
+// warningText is a warning in one line. It quotes the document, which may be
+// somebody else's.
 func warningText(w markdown.Warning) string {
+	message := output.Clean(w.Message)
 	if w.Line == 0 {
-		return "aviso: " + w.Message
+		return "aviso: " + message
 	}
-	return fmt.Sprintf("aviso, línea %d: %s", w.Line, w.Message)
+	return fmt.Sprintf("aviso, línea %d: %s", w.Line, message)
 }
 
 // open shows target in the browser. Not being able to is not a failure: the
@@ -137,6 +146,27 @@ func (f *pageFlags) options(cfg config.Config) markdown.PageOptions {
 		Title:    f.title, Author: f.author, Date: f.date,
 		DefaultAuthor: cfg.Markdown.Author,
 	}
+}
+
+// foldersFrom returns the folders whose path begins with word, as the shell
+// expects them: written like word, and with a separator at the end.
+func foldersFrom(word string) []string {
+	parent, name := filepath.Split(word)
+	entries, err := os.ReadDir(cmp.Or(parent, "."))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), name) || strings.HasPrefix(e.Name(), ".") && name == "" {
+			continue
+		}
+		// Stat, unlike the entry, follows links.
+		if info, err := os.Stat(filepath.Join(parent, e.Name())); err == nil && info.IsDir() {
+			out = append(out, parent+e.Name()+string(filepath.Separator))
+		}
+	}
+	return out
 }
 
 // completeDocuments lets the shell suggest folders and Markdown files.

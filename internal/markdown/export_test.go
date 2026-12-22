@@ -132,3 +132,24 @@ func TestExport_NothingFromTheLiveView(t *testing.T) {
 		}
 	}
 }
+
+// The page goes where the link leads, and the link stays.
+func TestWriteFile_Link(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need special permissions")
+	}
+	dir := tree(t, map[string]string{"real/x.html": "viejo"})
+	link, real := filepath.Join(dir, "x.html"), filepath.Join(dir, "real/x.html")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(link, []byte("nuevo")); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(real); string(data) != "nuevo" {
+		t.Errorf("the page has %q", data)
+	}
+	if target, err := os.Readlink(link); err != nil || target != real {
+		t.Errorf("the link: %q, %v", target, err)
+	}
+}
