@@ -9,16 +9,20 @@ package dockerui
 
 import (
 	"fmt"
+	"image/color"
 	"io"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmunoz-dev/devutils/internal/docker"
@@ -414,5 +418,29 @@ func TestLastLine(t *testing.T) {
 	fmt.Fprint(&l, " y tres\r\n  \n")
 	if got := l.String(); got != "dos y tres" {
 		t.Errorf("blank lines must not replace the last one: got %q", got)
+	}
+}
+
+// huh brings its own colours; none may leak into the black and white panel.
+func TestHuhTheme_Monochrome(t *testing.T) {
+	s := huhTheme(tui.NewTheme("default", true)).Theme(true)
+	allowed := []color.Color{nil, lipgloss.NoColor{}, lipgloss.Color("240"), lipgloss.Color("245")}
+	for name, f := range map[string]huh.FieldStyles{"focused": s.Focused, "blurred": s.Blurred} {
+		for part, st := range map[string]lipgloss.Style{
+			"title": f.Title, "description": f.Description, "error": f.ErrorMessage,
+			"error mark": f.ErrorIndicator, "selector": f.SelectSelector,
+			"multi selector": f.MultiSelectSelector, "option": f.Option,
+			"selected": f.SelectedOption, "unselected": f.UnselectedOption,
+			"selected prefix": f.SelectedPrefix, "unselected prefix": f.UnselectedPrefix,
+			"button": f.FocusedButton, "other button": f.BlurredButton, "next": f.Next,
+			"prompt": f.TextInput.Prompt, "placeholder": f.TextInput.Placeholder,
+			"text": f.TextInput.Text, "cursor": f.TextInput.Cursor,
+		} {
+			for _, c := range []color.Color{st.GetForeground(), st.GetBackground()} {
+				if !slices.Contains(allowed, c) {
+					t.Errorf("%s %s is coloured: %v", name, part, c)
+				}
+			}
+		}
 	}
 }
