@@ -37,4 +37,5 @@ async function drawDiagrams(root) {
   return failed;
 }
 
-drawDiagrams(document);
+// live.js waits for it to add the failures to the warnings.
+let diagramsReady = drawDiagrams(document);

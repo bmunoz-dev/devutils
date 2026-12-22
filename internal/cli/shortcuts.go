@@ -54,7 +54,8 @@ func addDockerShortcuts(root *cobra.Command, deps Deps) {
 // addMarkdownShortcuts does the same for `markdown`, with the letter m.
 func addMarkdownShortcuts(root *cobra.Command, deps Deps) {
 	root.AddGroup(&cobra.Group{ID: groupMarkdownShortcuts, Title: "Atajos de Markdown:"})
-	root.AddCommand(asShortcut(newMarkdownHTMLCmd(deps), "mhtml", "markdown html", groupMarkdownShortcuts))
+	root.AddCommand(asShortcut(newMarkdownHTMLCmd(deps), "mhtml", "markdown html", groupMarkdownShortcuts),
+		asShortcut(newMarkdownViewCmd(deps), "mview", "markdown view", groupMarkdownShortcuts))
 }
 
 // asShortcut renames cmd, keeping the arguments of its usage line

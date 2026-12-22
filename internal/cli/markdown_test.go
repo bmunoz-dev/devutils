@@ -231,7 +231,7 @@ func TestMarkdownHTML_ManyWarnings(t *testing.T) {
 }
 
 func TestMarkdown_Shortcuts(t *testing.T) {
-	shortcuts := map[string]string{"mhtml": "html"}
+	shortcuts := map[string]string{"mhtml": "html", "mview": "view"}
 	root := NewRootCmd(newHarness(t).deps)
 	md := child(t, root, "markdown")
 	for short, full := range shortcuts {

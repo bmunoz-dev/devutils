@@ -31,31 +31,16 @@ func Export(s Source, p PageOptions) (Exported, error) {
 	if err != nil {
 		return Exported{}, err
 	}
-	if p.Delivery && p.author(doc.Meta) == "" {
-		doc.Warnings = append(doc.Warnings, Warning{
-			Type:    "author_missing",
-			Message: "la entrega no lleva autor: usa --author o pon tu nombre en markdown.author, en la configuración",
-		})
-	}
+	doc.CheckDelivery(p)
 	page, err := RenderPage(doc, p)
 	return Exported{HTML: page, Warnings: doc.Warnings, Diagrams: doc.Diagrams}, err
 }
 
+// embedImage puts the image inside the page.
 func (s Source) embedImage(ref string) Ref {
-	if strings.HasPrefix(ref, "data:") {
-		return Ref{URL: ref}
-	}
-	if ref != "" && !isLocal(ref) {
-		return Ref{URL: ref, Warning: &Warning{
-			Type:    "image_remote",
-			Message: fmt.Sprintf("la imagen «%s» está en internet: sin conexión no se verá", ref),
-		}}
-	}
-	data, mime, w := s.Image(ref)
-	if w != nil {
-		return Ref{Warning: w}
-	}
-	return Ref{URL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}
+	return s.ResolveImage(ref, func(p Picture) string {
+		return "data:" + p.MIME + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
+	})
 }
 
 func dropLink(ref string) Ref {

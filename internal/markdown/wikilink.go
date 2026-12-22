@@ -157,7 +157,7 @@ func indexNames(root string) map[string][]string {
 		}
 		name := strings.ToLower(e.Name())
 		index[name] = append(index[name], rel)
-		if isMarkdown(name) {
+		if IsMarkdown(name) {
 			short := strings.TrimSuffix(name, path.Ext(name))
 			index[short] = append(index[short], rel)
 		}
@@ -176,8 +176,8 @@ func skipDir(name string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
-// isMarkdown tells whether name is that of a Markdown document.
-func isMarkdown(name string) bool {
+// IsMarkdown tells whether name is that of a Markdown document.
+func IsMarkdown(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
 	return ext == ".md" || ext == ".markdown"
 }

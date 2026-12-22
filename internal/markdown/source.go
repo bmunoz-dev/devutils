@@ -168,26 +168,54 @@ func (s Source) locate(ref string) (string, bool) {
 	return rel, filepath.IsLocal(filepath.FromSlash(rel))
 }
 
+// Picture is an image of the document.
+type Picture struct {
+	Path string // from the root
+	MIME string
+	Data []byte
+}
+
 // Image reads the image that ref points to and tells its type. It decides
 // by the content and not by the name: a "photo.png" with other things in it
 // is not included. If it cannot be used, only the warning is returned.
-func (s Source) Image(ref string) (data []byte, mime string, w *Warning) {
+func (s Source) Image(ref string) (Picture, *Warning) {
+	var data []byte
 	rel, err := s.Resolve(ref)
 	if err == nil {
 		data, err = s.ReadFile(rel)
 	}
 	switch {
 	case errors.Is(err, errOutside):
-		return nil, "", &Warning{Type: "image_outside", Message: fmt.Sprintf("la imagen «%s» %v y no se incluyó; usa --root para ampliarla", ref, err)}
+		return Picture{}, &Warning{Type: "image_outside", Message: fmt.Sprintf("la imagen «%s» %v y no se incluyó; usa --root para ampliarla", ref, err)}
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, "", &Warning{Type: "image_missing", Message: fmt.Sprintf("no existe la imagen «%s»", ref)}
+		return Picture{}, &Warning{Type: "image_missing", Message: fmt.Sprintf("no existe la imagen «%s»", ref)}
 	case err != nil:
-		return nil, "", &Warning{Type: "image_missing", Message: fmt.Sprintf("no se pudo leer la imagen «%s»: %v", ref, err)}
+		return Picture{}, &Warning{Type: "image_missing", Message: fmt.Sprintf("no se pudo leer la imagen «%s»: %v", ref, err)}
 	}
-	if mime = imageType(data); mime == "" {
-		return nil, "", &Warning{Type: "image_invalid", Message: fmt.Sprintf("«%s» no es una imagen que un navegador pueda mostrar", ref)}
+	mime := imageType(data)
+	if mime == "" {
+		return Picture{}, &Warning{Type: "image_invalid", Message: fmt.Sprintf("«%s» no es una imagen que un navegador pueda mostrar", ref)}
 	}
-	return data, mime, nil
+	return Picture{Path: rel, MIME: mime, Data: data}, nil
+}
+
+// ResolveImage answers for Options.Image. Remote images stay as they are;
+// for those of the document, address says where the page finds them.
+func (s Source) ResolveImage(ref string, address func(Picture) string) Ref {
+	if strings.HasPrefix(ref, "data:") {
+		return Ref{URL: ref}
+	}
+	if ref != "" && !isLocal(ref) {
+		return Ref{URL: ref, Warning: &Warning{
+			Type:    "image_remote",
+			Message: fmt.Sprintf("la imagen «%s» está en internet: sin conexión no se verá", ref),
+		}}
+	}
+	pic, w := s.Image(ref)
+	if w != nil {
+		return Ref{Warning: w}
+	}
+	return Ref{URL: address(pic)}
 }
 
 // imageType returns the MIME type of an image, or "" if data is not one that

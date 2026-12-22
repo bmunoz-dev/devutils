@@ -122,3 +122,13 @@ func TestWriteFile(t *testing.T) {
 		t.Error("a missing folder should fail")
 	}
 }
+
+// What belongs to the live view must not be in a page that is sent.
+func TestExport_NothingFromTheLiveView(t *testing.T) {
+	page, _ := export(t, "# A\n\n![x](no.png)\n", PageOptions{})
+	for _, s := range []string{"EventSource", "data-events", `id="live"`, "connect-src", "1 aviso"} {
+		if strings.Contains(page, s) {
+			t.Errorf("the exported page has %q", s)
+		}
+	}
+}

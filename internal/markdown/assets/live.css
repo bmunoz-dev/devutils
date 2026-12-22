@@ -1,0 +1,6 @@
+#live { position: fixed; right: 1rem; bottom: 1rem; max-width: min(34rem, calc(100vw - 2rem)); font-size: .95rem; line-height: 1.4; }
+#live-status, #live details { margin: .5rem 0 0; padding: .55rem 1rem; background: var(--text); color: var(--page); border-radius: 6px; }
+#live summary { cursor: pointer; }
+#live ul { max-height: 40vh; margin: .6rem 0 .2rem; padding-left: 1.1rem; overflow-y: auto; }
+#live li { overflow-wrap: anywhere; }
+@media print { #live { display: none; } }

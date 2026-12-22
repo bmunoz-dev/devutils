@@ -30,6 +30,13 @@ type PageOptions struct {
 	DefaultAuthor string
 	// Today is the date shown if there is no other; zero means now.
 	Today time.Time
+	// Live makes a page of the live view; nil, one to send.
+	Live *Live
+}
+
+// Live connects a page with the server of the live view.
+type Live struct {
+	EventsURL string // where it hears that the document changed
 }
 
 // author is the one the delivery header shows, or "".
@@ -65,39 +72,65 @@ const tocFrom = 3
 
 var pageTemplate = template.Must(template.New("page.html").ParseFS(assets, "assets/page.html"))
 
-// RenderPage wraps a document in a complete page with its styles and scripts
-// inside, so it needs nothing else to be shown.
-func RenderPage(d Document, o PageOptions) ([]byte, error) {
-	title := cmp.Or(o.Title, d.Meta.Title)
-	data := struct {
-		Lang, Title, TitleID, Generator, CSP, Author, Date string
-		Delivery                                           bool
-		CSS                                                template.CSS
-		Body                                               template.HTML
-		Contents                                           []Heading
-		Scripts                                            []template.JS
-	}{
-		Lang: cmp.Or(d.Meta.Lang, "es"), Title: title, Generator: generator,
+// pageData is what the templates of assets/page.html show.
+type pageData struct {
+	Lang, Title, TitleID, Generator, CSP, Author, Date string
+
+	Delivery bool
+	CSS      template.CSS
+	Body     template.HTML
+	Contents []Heading
+	Scripts  []template.JS
+	Live     *Live
+	Warnings []Warning // only shown in the live view
+}
+
+// contentData fills what changes when the document does.
+func contentData(d Document, o PageOptions) pageData {
+	data := pageData{
+		Title: cmp.Or(o.Title, d.Meta.Title), Body: template.HTML(d.Body),
 		Delivery: o.Delivery, Author: o.author(d.Meta), Date: o.date(d.Meta),
-		CSS: template.CSS(fontCSS() + codeCSS() + asset("style.css")),
+		Live: o.Live, Warnings: d.Warnings,
 	}
-	body := d.Body
-	if o.Delivery && title == d.h1Text {
-		body = strings.Replace(body, d.h1HTML, "", 1)
+	if o.Delivery && data.Title == d.h1Text {
+		data.Body = template.HTML(strings.Replace(d.Body, d.h1HTML, "", 1))
 		data.TitleID = d.h1ID // links to that heading go to the header now
 	}
-	data.Body = template.HTML(body)
 	if len(d.Headings) >= tocFrom {
 		data.Contents = d.Headings
 	}
+	return data
+}
+
+// CheckDelivery warns about a delivery that nobody signs.
+func (d *Document) CheckDelivery(o PageOptions) {
+	if o.Delivery && o.author(d.Meta) == "" {
+		d.Warnings = append(d.Warnings, Warning{
+			Type:    "author_missing",
+			Message: "la entrega no lleva autor: usa --author o pon tu nombre en markdown.author, en la configuración",
+		})
+	}
+}
+
+// RenderPage wraps a document in a complete page with its styles and scripts
+// inside, so it needs nothing else to be shown.
+func RenderPage(d Document, o PageOptions) ([]byte, error) {
+	data := contentData(d, o)
+	data.Lang, data.Generator = cmp.Or(d.Meta.Lang, "es"), generator
+	data.CSS = template.CSS(fontCSS() + codeCSS() + asset("style.css"))
+
 	scripts := []string{asset("page.js")}
 	if d.Diagrams > 0 {
 		scripts = append(scripts, mermaidJS(), asset("diagrams.js"))
 	}
+	if o.Live != nil {
+		scripts = append(scripts, asset("live.js"))
+		data.CSS += template.CSS(asset("live.css"))
+	}
 	for _, s := range scripts {
 		data.Scripts = append(data.Scripts, template.JS(s))
 	}
-	data.CSP = contentPolicy(scripts)
+	data.CSP = contentPolicy(scripts, o.Live != nil)
 
 	var buf bytes.Buffer
 	if err := pageTemplate.Execute(&buf, data); err != nil {
@@ -106,16 +139,41 @@ func RenderPage(d Document, o PageOptions) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Part is what a page of the live view replaces when the document changes.
+type Part struct {
+	Title    string `json:"title"`
+	Contents string `json:"contents"`
+	Main     string `json:"main"`
+	Warnings string `json:"warnings"`
+	Diagrams int    `json:"diagrams"`
+}
+
+// RenderPart renders only the content of a page.
+func RenderPart(d Document, o PageOptions) (Part, error) {
+	data := contentData(d, o)
+	p := Part{Title: data.Title, Diagrams: d.Diagrams}
+	for name, out := range map[string]*string{"contents": &p.Contents, "main": &p.Main, "warnings": &p.Warnings} {
+		var b strings.Builder
+		if err := pageTemplate.ExecuteTemplate(&b, name, data); err != nil {
+			return Part{}, err
+		}
+		*out = b.String()
+	}
+	return p, nil
+}
+
 // contentPolicy is the Content-Security-Policy of a page. It names each of
 // our scripts by its hash, so the browser refuses any other: one written in
 // the document, an onclick or a javascript: link.
-func contentPolicy(scripts []string) string {
+//
+// Only a page of the live view may connect to somewhere: to its own server.
+func contentPolicy(scripts []string, live bool) string {
 	hashes := make([]string, len(scripts))
 	for i, s := range scripts {
 		sum := sha256.Sum256([]byte(s))
 		hashes[i] = "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
-	return strings.Join([]string{
+	policy := []string{
 		"default-src 'none'",
 		"base-uri 'none'",
 		"form-action 'none'",
@@ -124,7 +182,11 @@ func contentPolicy(scripts []string) string {
 		// Styles cannot run code, and tables and diagrams use inline ones.
 		"style-src 'unsafe-inline'",
 		"script-src " + strings.Join(hashes, " "),
-	}, "; ")
+	}
+	if live {
+		policy = append(policy, "connect-src 'self'")
+	}
+	return strings.Join(policy, "; ")
 }
 
 // asset returns an embedded file with LF line ends. Git may check the files

@@ -19,7 +19,7 @@ func newMarkdownCmd(deps Deps) *cobra.Command {
 		Args:    noArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newMarkdownHTMLCmd(deps))
+	cmd.AddCommand(newMarkdownHTMLCmd(deps), newMarkdownViewCmd(deps))
 	return cmd
 }
 

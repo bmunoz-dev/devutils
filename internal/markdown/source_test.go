@@ -136,11 +136,11 @@ func TestSource_Image(t *testing.T) {
 		if ref == "enlace.png" && runtime.GOOS == "windows" {
 			continue
 		}
-		data, mime, w := s.Image(ref)
-		got := mime
+		pic, w := s.Image(ref)
+		got := pic.MIME
 		if w != nil {
 			got = w.Type
-			if data != nil {
+			if pic.Data != nil {
 				t.Errorf("%s: data with a warning", ref)
 			}
 			if w.Type == "image_outside" && !strings.Contains(w.Message, "--root") {

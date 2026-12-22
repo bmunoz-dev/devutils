@@ -4,13 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="{{.Generator}}">
+<meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
 <title>{{.Title}}</title>
 <style>
 {{.CSS}}</style>
 </head>
-<body{{if .Contents}} class="has-toc"{{end}}>
-{{- if .Contents}}
+<body{{if .Contents}} class="has-toc"{{end}}{{with .Live}} data-events="{{.EventsURL}}"{{end}}>
+{{template "contents" .}}
+<main>
+{{- template "main" .}}
+</main>
+{{- if .Live}}
+<div id="live"><p id="live-status" role="status" hidden></p><div id="live-warnings">{{template "warnings" .}}</div></div>
+{{- end}}
+{{- range .Scripts}}
+<script>{{.}}</script>
+{{- end}}
+</body>
+</html>
+{{- define "contents"}}
+{{- if .Contents -}}
 <details class="toc">
 <summary>Contenido</summary>
 <ul>
@@ -20,7 +34,8 @@
 </ul>
 </details>
 {{- end}}
-<main>
+{{- end}}
+{{- define "main"}}
 {{- if .Delivery}}
 <header class="delivery">
 <h1{{if .TitleID}} id="{{.TitleID}}"{{end}}>{{.Title}}</h1>
@@ -29,9 +44,15 @@
 {{- end}}
 <article id="content">
 {{.Body}}</article>
-</main>
-{{- range .Scripts}}
-<script>{{.}}</script>
 {{- end}}
-</body>
-</html>
+{{- define "warnings"}}
+{{- if .Warnings -}}
+<details><summary>{{len .Warnings}} aviso{{if gt (len .Warnings) 1}}s{{end}}</summary>
+<ul>
+{{- range .Warnings}}
+<li>{{if .Line}}Línea {{.Line}}: {{end}}{{.Message}}</li>
+{{- end}}
+</ul>
+</details>
+{{- end}}
+{{- end}}
